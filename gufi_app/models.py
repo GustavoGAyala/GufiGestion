@@ -11,6 +11,7 @@ class Usuario(UserMixin, db.Model):
     password_hash = db.Column(db.String(200), nullable=False)
     rol = db.Column(db.String(20), nullable=False, default='cajero')
     activo = db.Column(db.Boolean, default=True)
+    tenant_id = db.Column(db.Integer, nullable=True)  # ID del cliente (dueño) al que pertenece
 
     def set_password(self, password):
         self.password_hash = generate_password_hash(password)
@@ -45,7 +46,7 @@ class ProductoEliminado(db.Model):
     eliminado_por_id = db.Column(db.Integer, db.ForeignKey('usuario.id'), nullable=False)
     fecha_eliminacion = db.Column(db.DateTime, default=datetime.utcnow)
 
-    eliminado_por = db.relationship('Usuario', backref=db.backref('productos_eliminados', lazy=True))
+    eliminado_por = db.relationship('Usuario', foreign_keys=[eliminado_por_id], backref=db.backref('productos_eliminados', lazy=True))
 
 class Movimiento(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -63,13 +64,10 @@ class Puntaje(db.Model):
     puntaje = db.Column(db.Integer, nullable=False, default=0)
     fecha = db.Column(db.DateTime, default=datetime.utcnow)
 
-    usuario = db.relationship('Usuario', backref=db.backref('puntajes', lazy=True))
+    usuario = db.relationship('Usuario', foreign_keys=[usuario_id], backref=db.backref('puntajes', lazy=True))
 
 class ConfiguracionCliente(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    usuario_id = db.Column(db.Integer, db.ForeignKey('usuario.id'), unique=True, nullable=False)
     nombre_app = db.Column(db.String(100), nullable=False, default='GufiGestion')
     logo = db.Column(db.String(200), nullable=False, default='logo_gufi.png')
     color_primario = db.Column(db.String(20), nullable=False, default='#1e3a8a')
-
-    usuario = db.relationship('Usuario', backref=db.backref('configuracion', uselist=False, lazy=True))
