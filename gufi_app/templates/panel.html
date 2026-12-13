@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>
+        {% if user.rol in ['admin', 'cliente'] %}Administración{% elif user.rol == 'cajero' %}Caja{% else %}Panel{% endif %}
+        - {% if config_cliente %}{{ config_cliente.nombre_app }}{% else %}{{ config.APP_NAME }}{% endif %}
+    </title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f6f8;
+            margin: 0;
+            padding: 20px;
+        }
+
+        .encabezado {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            max-width: 100%;
+            margin: 0 auto 20px auto;
+            position: relative;
+        }
+
+        .encabezado img {
+            max-width: 200px;
+            height: auto;
+            display: block;
+        }
+
+        .encabezado h1 {
+            color: {% if config_cliente %}{{ config_cliente.color_primario }}{% else %}#1e3a8a{% endif %};
+            font-size: 40px;
+            margin: 20px 0 0 0;
+            text-align: center;
+        }
+
+        .sesion {
+            position: absolute;
+            top: 20px;
+            right: 30px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .rol {
+            background: #e0e7ff;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-weight: bold;
+            color: #1e3a8a;
+            font-size: 14px;
+        }
+
+        .sesion a {
+            color: #1e3a8a;
+            text-decoration: none;
+            font-size: 14px;
+        }
+
+        .contenedor-principal {
+            display: flex;
+            gap: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        .menu-lateral {
+            flex: 0 0 280px;
+            background: white;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            height: fit-content;
+        }
+
+        .menu-lateral h3 {
+            color: #1e3a8a;
+            margin-top: 0;
+            margin-bottom: 15px;
+            font-size: 18px;
+            border-bottom: 2px solid #e0e7ff;
+            padding-bottom: 10px;
+        }
+
+        .menu-lateral a {
+            display: block;
+            background: #f4f6f8;
+            color: #1e3a8a;
+            padding: 14px 18px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 15px;
+            transition: all 0.2s ease;
+            border: 2px solid transparent;
+        }
+
+        .menu-lateral a:hover {
+            background: #e0e7ff;
+            border-color: #1e3a8a;
+            transform: translateX(5px);
+            box-shadow: 0 4px 8px rgba(30, 58, 138, 0.2);
+        }
+
+        .menu-lateral a:active {
+            transform: translateX(2px) scale(0.98);
+            background: #c7d2fe;
+        }
+
+        .estadisticas {
+            flex: 1;
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+            height: fit-content;
+        }
+
+        .estadisticas h3 {
+            color: #1e3a8a;
+            margin-top: 0;
+            margin-bottom: 20px;
+            font-size: 18px;
+            border-bottom: 2px solid #e0e7ff;
+            padding-bottom: 10px;
+        }
+
+        .caja-grande {
+            background: linear-gradient(135deg, #1e3a8a, #3b82f6);
+            color: white;
+            padding: 30px;
+            border-radius: 12px;
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .caja-grande h4 {
+            margin: 0;
+            font-size: 16px;
+            opacity: 0.9;
+        }
+
+        .caja-grande .monto {
+            font-size: 42px;
+            font-weight: bold;
+            margin: 10px 0 0 0;
+        }
+
+        .caja-grande .moneda {
+            font-size: 24px;
+            opacity: 0.8;
+        }
+
+        .info-adicional {
+            background: #f4f6f8;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 15px;
+        }
+
+        .info-adicional p {
+            margin: 8px 0;
+            color: #333;
+        }
+
+        @media (max-width: 900px) {
+            .contenedor-principal {
+                flex-direction: column;
+            }
+            .menu-lateral {
+                flex: 1;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="encabezado">
+        {% if config_cliente %}
+            <img src="{{ url_for('static', filename=config_cliente.logo) }}" alt="Logo de {{ config_cliente.nombre_app }}">
+            <h1>{{ config_cliente.nombre_app }}</h1>
+        {% else %}
+            <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo de {{ config.APP_NAME }}">
+            <h1>{{ config.APP_NAME }}</h1>
+        {% endif %}
+        <div class="sesion">
+            <span class="rol">{{ user.rol|capitalize }}</span>
+            <a href="{{ url_for('logout') }}">Cerrar sesión</a>
+        </div>
+    </div>
+
+    <div class="contenedor-principal">
+        <div class="menu-lateral">
+            <h3>Opciones</h3>
+            {% if user.rol == 'admin' %}
+                <a href="{{ url_for('usuarios') }}">Gestionar usuarios</a>
+                <a href="{{ url_for('clientes') }}">Gestionar clientes</a>
+                <a href="{{ url_for('productos') }}">Gestionar productos</a>
+                <a href="{{ url_for('vender') }}">Registrar venta</a>
+                <a href="{{ url_for('juego') }}">Jugar un recreo retro</a>
+                <a href="{{ url_for('ranking') }}">Ver ranking del juego</a>
+            {% elif user.rol == 'cliente' %}
+                <a href="{{ url_for('usuarios') }}">Gestionar usuarios</a>
+                <a href="{{ url_for('clientes') }}">Gestionar clientes</a>
+                <a href="{{ url_for('productos') }}">Gestionar productos</a>
+                <a href="{{ url_for('vender') }}">Registrar venta</a>
+                <a href="{{ url_for('juego') }}">Jugar un recreo retro</a>
+                <a href="{{ url_for('ranking') }}">Ver ranking del juego</a>
+            {% elif user.rol == 'cajero' %}
+                <a href="{{ url_for('vender') }}">Registrar venta</a>
+                <a href="{{ url_for('clientes') }}">Ver clientes</a>
+                <a href="{{ url_for('productos') }}">Ver productos</a>
+                <a href="{{ url_for('juego') }}">Jugar un recreo retro</a>
+                <a href="{{ url_for('ranking') }}">Ver ranking del juego</a>
+            {% endif %}
+        </div>
+
+        <div class="estadisticas">
+            <h3>Estadísticas</h3>
+            {% if user.rol == 'cajero' %}
+                <div class="caja-grande">
+                    <h4>Total vendido por ahora</h4>
+                    <p class="monto"><span class="moneda">$</span> {{ "%.2f"|format(ventas_cajero) }}</p>
+                </div>
+                <div class="info-adicional">
+                    <p><strong>Cajero:</strong> {{ user.username }}</p>
+                    <p><strong>Estado:</strong> Activo</p>
+                </div>
+            {% else %}
+                <div class="info-adicional">
+                    <p>Bienvenido, {{ user.username }}.</p>
+                    <p>Desde este panel podés administrar el sistema.</p>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+</body>
+</html>

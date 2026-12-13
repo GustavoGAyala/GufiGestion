@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Ranking - {{ config.APP_NAME }}</title>
+    <style>
+        body { font-family: 'Courier New', monospace; background: #0f172a; color: #e0e7ff; padding: 20px; text-align: center; }
+        header { max-width: 600px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; }
+        header a { color: #93c5fd; text-decoration: none; }
+        table { width: 100%; max-width: 600px; margin: 0 auto; border-collapse: collapse; }
+        th, td { padding: 12px; border-bottom: 1px solid #334155; }
+        th { color: #facc15; }
+        .top1 { color: #facc15; font-weight: bold; }
+        .top2 { color: #cbd5e1; font-weight: bold; }
+        .top3 { color: #d97706; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <header>
+        <h2>Ranking - {{ config.APP_NAME }}</h2>
+        <a href="{{ url_for('juego') }}">Volver al juego</a>
+    </header>
+    <table>
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Usuario</th>
+                <th>Puntaje</th>
+                <th>Fecha</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for p in top %}
+            <tr class="{{ 'top1' if loop.index == 1 else 'top2' if loop.index == 2 else 'top3' if loop.index == 3 else '' }}">
+                <td>{{ loop.index }}</td>
+                <td>{{ p.usuario.username }}</td>
+                <td>{{ p.puntaje }}</td>
+                <td>{{ p.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
+            </tr>
+            {% else %}
+            <tr>
+                <td colspan="4">No hay puntajes registrados aún.</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>

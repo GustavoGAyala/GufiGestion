@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Platformer - {{ config.APP_NAME }}</title>
+    <style>
+        body {
+            font-family: 'Courier New', monospace;
+            background: #0f172a;
+            color: #e0e7ff;
+            margin: 0;
+            padding: 20px;
+            text-align: center;
+        }
+        header {
+            max-width: 720px;
+            margin: 0 auto 20px auto;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        header a { color: #93c5fd; text-decoration: none; font-size: 14px; }
+        canvas {
+            background: #1e293b;
+            border: 3px solid #3b82f6;
+            border-radius: 8px;
+            display: block;
+            margin: 0 auto;
+            touch-action: none;
+        }
+        .hud {
+            max-width: 720px;
+            margin: 15px auto;
+            display: flex;
+            justify-content: space-around;
+            font-size: 18px;
+        }
+        .hud span { color: #facc15; }
+        .hud .vidas { color: #f87171; }
+        .instrucciones { margin-top: 10px; font-size: 14px; color: #94a3b8; }
+        button {
+            background: #3b82f6;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 16px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover { background: #2563eb; }
+    </style>
+</head>
+<body>
+    <header>
+        <h2>{{ config.APP_NAME }} - Recreo</h2>
+        <a href="{{ url_for('panel') }}">Volver al panel</a>
+    </header>
+
+    <canvas id="juego" width="720" height="400"></canvas>
+
+    <div class="hud">
+        <div>Puntaje: <span id="puntaje">0</span></div>
+        <div>Monedas: <span id="monedas">0</span></div>
+        <div>Nivel: <span id="nivel">1</span></div>
+        <div>Vidas: <span id="vidas" class="vidas">❤️❤️❤️</span></div>
+        <div>Récord: <span id="record">0</span></div>
+    </div>
+
+    <div class="instrucciones">
+        ← → para moverte, ↑ o Espacio para saltar. Junta las monedas y evitá los enemigos.
+    </div>
+    <button onclick="reiniciar()">Reiniciar</button>
+    <button onclick="verRanking()">Ver ranking</button>
+
+    <script>
+        const canvas = document.getElementById('juego');
+        const ctx = canvas.getContext('2d');
+        const puntajeEl = document.getElementById('puntaje');
+        const monedasEl = document.getElementById('monedas');
+        const nivelEl = document.getElementById('nivel');
+        const vidasEl = document.getElementById('vidas');
+        const recordEl = document.getElementById('record');
+
+        const ANCHO = canvas.width;
+        const ALTO = canvas.height;
+
+        // Carga de imágenes
+        const imgPersonaje = new Image();
+        imgPersonaje.src = "{{ url_for('static', filename='personaje.png') }}";
+
+        const imgEnemigo = new Image();
+        imgEnemigo.src = "{{ url_for('static', filename='enemigo.png') }}";
+
+        const imgMoneda = new Image();
+        imgMoneda.src = "{{ url_for('static', filename='moneda.png') }}";
+
+        let jugador, plataformas, monedas, enemigos, puntaje, monedasContadas, nivel, vidas, gameOver, frame;
+        let teclas = {};
+        let invulnerable = 0;
+
+        function initNivel(n) {
+            jugador = { x: 50, y: 300, ancho: 40, alto: 50, vx: 0, vy: 0, enSuelo: false };
+            plataformas = [
+                { x: 0, y: 370, ancho: ANCHO, alto: 30 },
+                { x: 150, y: 300, ancho: 100, alto: 15 },
+                { x: 350, y: 250, ancho: 120, alto: 15 },
+                { x: 550, y: 200, ancho: 100, alto: 15 },
+                { x: 250, y: 150, ancho: 80, alto: 15 }
+            ];
+            monedas = [
+                { x: 180, y: 270, radio: 12, recogida: false },
+                { x: 400, y: 220, radio: 12, recogida: false },
+                { x: 600, y: 170, radio: 12, recogida: false },
+                { x: 280, y: 120, radio: 12, recogida: false },
+                { x: 500, y: 300, radio: 12, recogida: false }
+            ];
+            if (n === 2) {
+                plataformas.push({ x: 100, y: 100, ancho: 100, alto: 15 });
+                monedas.push({ x: 150, y: 70, radio: 12, recogida: false });
+                monedas.push({ x: 650, y: 300, radio: 12, recogida: false });
+            }
+            if (n === 3) {
+                plataformas.push({ x: 50, y: 80, ancho: 80, alto: 15 });
+                plataformas.push({ x: 600, y: 100, ancho: 80, alto: 15 });
+                monedas.push({ x: 80, y: 50, radio: 12, recogida: false });
+                monedas.push({ x: 630, y: 70, radio: 12, recogida: false });
+            }
+            enemigos = [
+                { x: 180, y: 270, ancho: 35, alto: 35, vx: 1.5, minX: 150, maxX: 250 },
+                { x: 400, y: 220, ancho: 35, alto: 35, vx: -1.5, minX: 350, maxX: 470 }
+            ];
+            if (n >= 2) {
+                enemigos.push({ x: 570, y: 170, ancho: 35, alto: 35, vx: 1.5, minX: 550, maxX: 650 });
+            }
+            if (n >= 3) {
+                enemigos.push({ x: 260, y: 120, ancho: 35, alto: 35, vx: -1.2, minX: 250, maxX: 330 });
+            }
+            monedasContadas = 0;
+            monedasEl.textContent = '0';
+            nivelEl.textContent = n;
+            invulnerable = 0;
+        }
+
+        function init() {
+            puntaje = 0;
+            nivel = 1;
+            vidas = 3;
+            gameOver = false;
+            puntajeEl.textContent = '0';
+            actualizarVidas();
+            const recordGuardado = localStorage.getItem('recordPlatformer') || 0;
+            recordEl.textContent = recordGuardado;
+            initNivel(1);
+        }
+
+        function actualizarVidas() {
+            vidasEl.textContent = '❤️'.repeat(vidas) + '🖤'.repeat(3 - vidas);
+        }
+
+        function dibujar() {
+            ctx.clearRect(0, 0, ANCHO, ALTO);
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, 0, ANCHO, ALTO);
+
+            // Plataformas
+            ctx.fillStyle = '#475569';
+            plataformas.forEach(p => ctx.fillRect(p.x, p.y, p.ancho, p.alto));
+
+            // Monedas
+            monedas.forEach(m => {
+                if (!m.recogida) {
+                    if (imgMoneda.complete && imgMoneda.naturalWidth > 0) {
+                        ctx.drawImage(imgMoneda, m.x - m.radio, m.y - m.radio, m.radio * 2, m.radio * 2);
+                    } else {
+                        ctx.fillStyle = '#facc15';
+                        ctx.beginPath();
+                        ctx.arc(m.x, m.y, m.radio, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            });
+
+            // Enemigos
+            enemigos.forEach(e => {
+                if (imgEnemigo.complete && imgEnemigo.naturalWidth > 0) {
+                    ctx.drawImage(imgEnemigo, e.x, e.y, e.ancho, e.alto);
+                } else {
+                    ctx.fillStyle = '#ef4444';
+                    ctx.fillRect(e.x, e.y, e.ancho, e.alto);
+                }
+            });
+
+            // Jugador
+            if (invulnerable === 0 || Math.floor(invulnerable / 5) % 2 === 0) {
+                if (imgPersonaje.complete && imgPersonaje.naturalWidth > 0) {
+                    ctx.drawImage(imgPersonaje, jugador.x, jugador.y, jugador.ancho, jugador.alto);
+                } else {
+                    ctx.fillStyle = '#22d3ee';
+                    ctx.fillRect(jugador.x, jugador.y, jugador.ancho, jugador.alto);
+                }
+            }
+
+            if (gameOver) {
+                ctx.fillStyle = 'rgba(0,0,0,0.75)';
+                ctx.fillRect(0, 0, ANCHO, ALTO);
+                ctx.fillStyle = '#facc15';
+                ctx.font = '30px Courier New';
+                ctx.textAlign = 'center';
+                ctx.fillText('¡GAME OVER!', ANCHO / 2, ALTO / 2 - 20);
+                ctx.font = '20px Courier New';
+                ctx.fillText('Puntaje: ' + puntaje, ANCHO / 2, ALTO / 2 + 20);
+            }
+        }
+
+        function actualizar() {
+            if (gameOver) return;
+            if (invulnerable > 0) invulnerable--;
+
+            if (teclas['ArrowLeft']) jugador.vx = -5;
+            else if (teclas['ArrowRight']) jugador.vx = 5;
+            else jugador.vx = 0;
+
+            if ((teclas['ArrowUp'] || teclas[' ']) && jugador.enSuelo) {
+                jugador.vy = -12;
+                jugador.enSuelo = false;
+            }
+
+            jugador.vy += 0.6;
+            jugador.x += jugador.vx;
+            jugador.y += jugador.vy;
+
+            jugador.enSuelo = false;
+            plataformas.forEach(p => {
+                if (jugador.x + jugador.ancho > p.x &&
+                    jugador.x < p.x + p.ancho &&
+                    jugador.y + jugador.alto > p.y &&
+                    jugador.y + jugador.alto < p.y + p.alto + 10 &&
+                    jugador.vy >= 0) {
+                    jugador.y = p.y - jugador.alto;
+                    jugador.vy = 0;
+                    jugador.enSuelo = true;
+                }
+            });
+
+            if (jugador.x < 0) jugador.x = 0;
+            if (jugador.x + jugador.ancho > ANCHO) jugador.x = ANCHO - jugador.ancho;
+
+            enemigos.forEach(e => {
+                e.x += e.vx;
+                if (e.x < e.minX || e.x + e.ancho > e.maxX) e.vx *= -1;
+
+                if (invulnerable === 0 &&
+                    jugador.x + jugador.ancho > e.x &&
+                    jugador.x < e.x + e.ancho &&
+                    jugador.y + jugador.alto > e.y &&
+                    jugador.y < e.y + e.alto) {
+                    vidas--;
+                    actualizarVidas();
+                    invulnerable = 60;
+                    if (vidas <= 0) {
+                        gameOver = true;
+                        guardarPuntaje();
+                    } else {
+                        jugador.x = 50;
+                        jugador.y = 300;
+                        jugador.vx = 0;
+                        jugador.vy = 0;
+                    }
+                }
+            });
+
+            if (jugador.y > ALTO) {
+                vidas--;
+                actualizarVidas();
+                if (vidas <= 0) {
+                    gameOver = true;
+                    guardarPuntaje();
+                } else {
+                    jugador.x = 50;
+                    jugador.y = 300;
+                    jugador.vx = 0;
+                    jugador.vy = 0;
+                    invulnerable = 60;
+                }
+            }
+
+            monedas.forEach(m => {
+                if (!m.recogida) {
+                    const dx = (jugador.x + jugador.ancho / 2) - m.x;
+                    const dy = (jugador.y + jugador.alto / 2) - m.y;
+                    if (Math.sqrt(dx * dx + dy * dy) < 25) {
+                        m.recogida = true;
+                        puntaje += 10;
+                        monedasContadas++;
+                        puntajeEl.textContent = puntaje;
+                        monedasEl.textContent = monedasContadas;
+                    }
+                }
+            });
+
+            if (monedasContadas === monedas.length) {
+                if (nivel < 3) {
+                    nivel++;
+                    initNivel(nivel);
+                } else {
+                    gameOver = true;
+                    guardarPuntaje();
+                }
+            }
+        }
+
+        function guardarPuntaje() {
+            const recordGuardado = parseInt(localStorage.getItem('recordPlatformer') || 0);
+            if (puntaje > recordGuardado) {
+                localStorage.setItem('recordPlatformer', puntaje);
+                recordEl.textContent = puntaje;
+            }
+            fetch('{{ url_for("guardar_puntaje") }}', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ puntaje: puntaje })
+            });
+        }
+
+        function loop() {
+            actualizar();
+            dibujar();
+            frame = requestAnimationFrame(loop);
+        }
+
+        function reiniciar() {
+            cancelAnimationFrame(frame);
+            init();
+            loop();
+        }
+
+        function verRanking() {
+            window.location.href = '{{ url_for("ranking") }}';
+        }
+
+        document.addEventListener('keydown', e => {
+            teclas[e.key] = true;
+            if (['ArrowLeft', 'ArrowRight', 'ArrowUp', ' '].includes(e.key)) e.preventDefault();
+        });
+        document.addEventListener('keyup', e => { teclas[e.key] = false; });
+
+        canvas.addEventListener('touchstart', e => {
+            const rect = canvas.getBoundingClientRect();
+            const toqueX = e.touches[0].clientX - rect.left;
+            if (toqueX < ANCHO / 3) teclas['ArrowLeft'] = true;
+            else if (toqueX > ANCHO * 2 / 3) teclas['ArrowRight'] = true;
+            else teclas['ArrowUp'] = true;
+            e.preventDefault();
+        }, { passive: false });
+        canvas.addEventListener('touchend', e => {
+            teclas['ArrowLeft'] = false;
+            teclas['ArrowRight'] = false;
+            teclas['ArrowUp'] = false;
+        });
+
+        init();
+        loop();
+    </script>
+</body>
+</html>

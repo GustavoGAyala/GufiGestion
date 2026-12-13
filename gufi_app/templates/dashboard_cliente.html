@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Dashboard - {{ cliente.nombre }} {{ cliente.apellido }}</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }
+        header { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; align-items: center; }
+        header img { max-width: 60px; }
+        header h1 { color: #1e3a8a; font-size: 20px; margin: 0; }
+        .panel { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto; }
+        .totales { display: flex; gap: 20px; margin: 20px 0; }
+        .total-box { flex: 1; padding: 20px; border-radius: 8px; text-align: center; }
+        .total-ventas { background: #dbeafe; color: #1e40af; }
+        .total-devoluciones { background: #fee2e2; color: #991b1b; }
+        .total-pagos { background: #dcfce7; color: #166534; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background: #e0e7ff; color: #1e3a8a; }
+        a { color: #1e3a8a; text-decoration: none; }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo">
+            <h1>{{ config.APP_NAME }} - Dashboard de {{ cliente.nombre }} {{ cliente.apellido }}</h1>
+        </div>
+        <div>
+            <a href="{{ url_for('clientes') }}">Volver a clientes</a> |
+            <a href="{{ url_for('logout') }}">Cerrar sesión</a>
+        </div>
+    </header>
+    <div class="panel">
+        <h2>Información del cliente</h2>
+        <p><strong>CUIT/CUIL:</strong> {{ cliente.cuit }}</p>
+        <p><strong>Dirección:</strong> {{ cliente.direccion }}</p>
+        <p><strong>Empresa:</strong> {{ cliente.empresa }}</p>
+
+        <h3>Resumen de movimientos</h3>
+        <div class="totales">
+            <div class="total-box total-ventas">
+                <h4>Ventas</h4>
+                <p>$ {{ "%.2f"|format(total_ventas) }}</p>
+            </div>
+            <div class="total-box total-devoluciones">
+                <h4>Devoluciones</h4>
+                <p>$ {{ "%.2f"|format(total_devoluciones) }}</p>
+            </div>
+            <div class="total-box total-pagos">
+                <h4>Pagos</h4>
+                <p>$ {{ "%.2f"|format(total_pagos) }}</p>
+            </div>
+        </div>
+
+        <h3>Historial de movimientos</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Tipo</th>
+                    <th>Monto</th>
+                    <th>Descripción</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m in movimientos %}
+                <tr>
+                    <td>{{ m.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
+                    <td>{{ m.tipo|capitalize }}</td>
+                    <td>$ {{ "%.2f"|format(m.monto) }}</td>
+                    <td>{{ m.descripcion }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="4">No hay movimientos registrados.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</body>
+</html>

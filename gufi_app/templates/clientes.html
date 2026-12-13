@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Clientes - {{ config.APP_NAME }}</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }
+        header { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; align-items: center; }
+        header img { max-width: 60px; }
+        header h1 { color: #1e3a8a; font-size: 20px; margin: 0; }
+        .panel { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background: #e0e7ff; color: #1e3a8a; }
+        a { color: #1e3a8a; text-decoration: none; }
+        .btn { display: inline-block; padding: 10px 20px; background: #1e3a8a; color: white; border-radius: 8px; text-decoration: none; margin-top: 20px; }
+        .btn:hover { background: #152c66; }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo">
+            <h1>{{ config.APP_NAME }} - Clientes</h1>
+        </div>
+        <div>
+            <span>{{ user.username }} ({{ user.rol }})</span>
+            <a href="{{ url_for('panel') }}">Volver al panel</a> |
+            <a href="{{ url_for('logout') }}">Cerrar sesión</a>
+        </div>
+    </header>
+    <div class="panel">
+        <h2>Listado de clientes</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Nombre</th>
+                    <th>Apellido</th>
+                    <th>CUIT/CUIL</th>
+                    <th>Empresa</th>
+                    <th>Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for c in clientes %}
+                <tr>
+                    <td>{{ c.id }}</td>
+                    <td>{{ c.nombre }}</td>
+                    <td>{{ c.apellido }}</td>
+                    <td>{{ c.cuit }}</td>
+                    <td>{{ c.empresa }}</td>
+                    <td><a href="{{ url_for('dashboard_cliente', cliente_id=c.id) }}">Ver dashboard</a></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% if user.rol in ['admin', 'cliente'] %}
+            <a href="{{ url_for('crear_cliente') }}" class="btn">+ Crear nuevo cliente</a>
+        {% endif %}
+    </div>
+</body>
+</html>

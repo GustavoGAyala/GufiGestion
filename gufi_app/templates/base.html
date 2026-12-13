@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>{{ config.APP_NAME }}</title>
+</head>
+<body>
+    <header>
+        <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo" width="100">
+        <h1>{{ config.APP_NAME }}</h1>
+    </header>
+    <main>
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

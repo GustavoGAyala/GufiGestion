@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Productos Eliminados - {{ config.APP_NAME }}</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }
+        header { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; align-items: center; }
+        header img { max-width: 60px; }
+        header h1 { color: #1e3a8a; font-size: 20px; margin: 0; }
+        .panel { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto; }
+        table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+        th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }
+        th { background: #e0e7ff; color: #1e3a8a; }
+        a { color: #1e3a8a; text-decoration: none; }
+    </style>
+</head>
+<body>
+    <header>
+        <div>
+            <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo">
+            <h1>{{ config.APP_NAME }} - Productos Eliminados</h1>
+        </div>
+        <div>
+            <a href="{{ url_for('productos') }}">Volver a productos</a> |
+            <a href="{{ url_for('panel') }}">Panel</a>
+        </div>
+    </header>
+    <div class="panel">
+        <h2>Historial de productos eliminados</h2>
+        <table>
+            <thead>
+                <tr>
+                    <th>ID Producto</th>
+                    <th>Nombre</th>
+                    <th>Descripción</th>
+                    <th>Precio</th>
+                    <th>Eliminado por</th>
+                    <th>Fecha</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in eliminados %}
+                <tr>
+                    <td>{{ p.producto_id }}</td>
+                    <td>{{ p.nombre }}</td>
+                    <td>{{ p.descripcion }}</td>
+                    <td>$ {{ "%.2f"|format(p.precio) }}</td>
+                    <td>{{ p.eliminado_por.username }}</td>
+                    <td>{{ p.fecha_eliminacion.strftime('%d/%m/%Y %H:%M') }}</td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="6">No hay productos eliminados registrados.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</body>
+</html>
