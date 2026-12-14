@@ -1,0 +1,16 @@
+# Entorno virtual
+venv/
+
+# Bases de datos
+instance/
+*.db
+
+# Archivos de Python
+__pycache__/
+*.pyc
+
+# Variables de entorno
+.env
+
+# Archivos de backup
+*.bak
