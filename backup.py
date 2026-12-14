@@ -10,7 +10,9 @@ BACKUP_REPO_PATH = "D:/Proyectos/GufiGestion-Backups"
 DB_SOURCE = os.path.join(os.path.dirname(__file__), "instance", "gufigestion.db")
 
 # Nombre del archivo de backup con fecha
-DB_DEST = os.path.join(BACKUP_REPO_PATH, f"gufigestion_{datetime.now().strftime('%Y%m%d_%H%M%S')}.db")
+DB_DEST = os.path.join(
+    BACKUP_REPO_PATH, f"gufigestion_{datetime.now().strftime('%Y%m%d_%H%M%S')}.db"
+)
 
 # 1. Verificar que la DB existe
 if not os.path.exists(DB_SOURCE):
@@ -26,7 +28,15 @@ print(f"✅ Base de datos copiada a: {DB_DEST}")
 try:
     os.chdir(BACKUP_REPO_PATH)
     subprocess.run(["git", "add", "."], check=True)
-    subprocess.run(["git", "commit", "-m", f"Backup DB {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}"], check=True)
+    subprocess.run(
+        [
+            "git",
+            "commit",
+            "-m",
+            f"Backup DB {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
+        ],
+        check=True,
+    )
     subprocess.run(["git", "push", "origin", "main"], check=True)
     print("✅ Backup subido a GitHub correctamente.")
 except subprocess.CalledProcessError as e:
