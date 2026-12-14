@@ -34,3 +34,26 @@ Sistema de gestión (ERP) multi-cliente pensado para microemprendimientos y pequ
 ---
 
 ## 📁 Estructura del proyecto
+
+GufiGestion/
+├── .github/
+│ └── workflows/
+│ └── ci.yml # Workflow de CI (pre-commit + tests)
+├── gufi_app/
+│ ├── init.py # Fábrica de la app y rutas
+│ ├── models.py # Modelos de SQLAlchemy
+│ ├── static/ # Logos, imágenes del juego, etc.
+│ └── templates/ # Plantillas Jinja2
+├── instance/
+│ ├── gufigestion.db # Base de datos principal (usuarios y tenants)
+│ └── clientes/
+│ └── cliente_<id>.db # Una base de datos por cliente
+├── tools/
+│ └── cloudflared.exe # Túnel para acceso público (opcional)
+├── .gitignore
+├── .pre-commit-config.yaml
+├── backup_automatico.py # Script de backup diario
+├── config.py
+├── requirements.txt # Dependencias del proyecto
+├── run.py # Punto de entrada
+└── README.md
