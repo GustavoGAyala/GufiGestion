@@ -1,0 +1,47 @@
+.tabla-herramientas {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 18px 0 10px;
+}
+
+.buscador-tabla {
+    width: min(100%, 380px);
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: #1f2937;
+    font: inherit;
+}
+
+.buscador-tabla:focus {
+    border-color: #1e3a8a;
+    outline: 3px solid rgba(30, 58, 138, .15);
+}
+
+tr[data-no-results] td {
+    padding: 18px;
+    color: #64748b;
+    text-align: center;
+}
+
+.avatar-cliente {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #e0e7ff;
+}
+
+@media (max-width: 640px) {
+    .tabla-herramientas {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .buscador-tabla {
+        width: 100%;
+    }
+}

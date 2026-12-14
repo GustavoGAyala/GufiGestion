@@ -10,10 +10,17 @@ Sistema de gestión (ERP) multi-cliente pensado para microemprendimientos y pequ
 - **Roles y permisos:**
   - `admin`: administrador global del sistema. Puede gestionar todos los clientes.
   - `cliente`: dueño del negocio. Administra sus propios usuarios, productos y clientes.
+  - `administrador`: usuario adicional del negocio disponible en Inventario; puede crear cajeros y administrar el stock.
   - `cajero`: solo puede registrar ventas y consultar productos de su cliente.
+- **Límites por plan:** Core admite hasta 3 cajeros y cuenta al dueño como único administrador. Inventario admite hasta 6 cajeros, 2 administradores contando al dueño y 2 almacenes.
 - **Gestión de clientes:** alta, edición y dashboard con resumen de ventas, devoluciones y pagos.
 - **Gestión de productos:** alta, edición, eliminación con registro de auditoría (quién eliminó y cuándo).
-- **Ventas:** registro de ventas con selección de producto, cálculo de vuelto y pago real.
+- **Inventario por almacenes:** permite crear almacenes, asignar o crear productos y controlar el stock por ubicación.
+- **Punto de venta:** carrito con varios productos, selección de almacén, descuento transaccional del stock, IVA del 21% y pagos mixtos en efectivo y débito.
+- **Cajas por cajero:** apertura con validación de usuario y contraseña, cambio inicial, cajas simultáneas para distintos cajeros y cierre con conteo físico.
+- **Estadísticas de cajeros:** ventas y unidades por día, diferencias absolutas y netas, gráfico de 30 días y rankings administrativos por negocio o en forma global.
+- **Acceso de cajeros:** cada cajero tiene su propio usuario y contraseña y opera dentro del negocio al que fue asignado.
+- **Fotos de productos:** carga desde la PC en JPG, PNG o WEBP (máximo 5 MB).
 - **Backups automáticos:** copia diaria de todas las bases de datos a un repositorio privado de GitHub.
 - **Personalización por cliente:** logo, nombre de la app y color primario configurables.
 - **Juego retro integrado:** un pequeño platformer para que los cajeros se distraigan en el recreo.
@@ -101,7 +108,73 @@ python run.py
 La app va a estar disponible en:
 
 - **Local:** `http://127.0.0.1:5000`
-- **Red local:** `http://<tu-ip>:5000`
+
+La raíz muestra el login. Al crear un usuario con rol **Cliente**, el
+administrador puede asignarle **Core** o **Inventario**; los cajeros heredan el
+plan de su negocio. Core muestra las estadísticas básicas del negocio, mientras
+que Inventario habilita almacenes, Punto de venta y estadísticas de caja. Los
+valores anteriores `basico` y `pro` siguen aceptándose como alias de `core` e
+`inventario`.
+
+Los dueños y administradores del negocio no pueden crear cuentas con rol
+**Cliente** desde **Gestionar usuarios**. Los clientes comerciales que se usan
+en ventas se cargan como registros del negocio, no como cuentas de usuario.
+
+`GUFI_PLAN` se conserva como plan predeterminado para cuentas de demostración y
+bases existentes. Para iniciar con Core desde Git Bash:
+
+```bash
+GUFI_PLAN=core venv/Scripts/python.exe run.py
+```
+
+En Windows PowerShell, configurá `$env:GUFI_PLAN = "core"` antes de ejecutar
+`python run.py`.
+
+Los datos de demostración se cargan por defecto en el usuario de prueba `cliente`:
+10 clientes, 100 productos con imágenes `001.jpg` a `100.jpg` y un almacén demo.
+Guardá esas imágenes en `gufi_app/static/`. Para desactivar la carga automática
+desde Git Bash, iniciá con:
+
+```bash
+GUFI_DEMO_DATA=false venv/Scripts/python.exe run.py
+```
+
+Desactivarla evita nuevas cargas o actualizaciones de datos demo, pero no borra
+datos ya guardados.
+
+Al registrar una venta con un producto, elegí el almacén, el producto y la
+cantidad en **Punto de venta**. Cada precio de producto se toma como neto; el
+sistema suma y desglosa el 21% de IVA. El stock se descuenta solo si el cobro
+completo se puede registrar.
+
+Desde **Cajas**, se selecciona el cajero, se confirma su contraseña y se ingresa
+el cambio inicial. Cada cajero puede tener una caja abierta; se pueden abrir
+cajas simultáneas para cajeros distintos y cambiar cuál se usa desde el listado.
+En el POS se puede dividir el total entre efectivo y débito; el cambio se calcula
+sobre el efectivo entregado y el saldo esperado suma únicamente el efectivo
+aplicado a la venta, no el débito ni el cambio devuelto. Al cerrar, se ingresa
+el efectivo contado y se muestra la diferencia respecto del saldo esperado.
+
+Creá los cajeros desde **Gestionar usuarios**, dentro del negocio que les
+corresponde. El usuario y contraseña creados les permiten iniciar sesión y
+abrir su propia caja. La ruta antigua `/vender` redirige al nuevo Punto de venta.
+El administrador puede seleccionar un negocio y ver todas sus cajas; el dueño
+del negocio solo ve su caja y las de sus cajeros asignados. Las ventas nuevas
+requieren autenticar al cajero de la caja y quedan atribuidas a esa persona. Las
+operaciones históricas que quedaron registradas directamente a nombre del admin
+se conservan para consulta administrativa, pero no se exponen al negocio. Punto
+de venta y Cajas usan el nombre y logo configurados para ese cliente. Los precios
+se muestran en formato argentino, por ejemplo `$ 1.234,56`.
+
+El **Panel** muestra primero el resumen de ventas y diferencias y debajo el
+detalle de cajeros. El administrador ve todos los negocios y cajeros; cada
+dueño ve su negocio y sus cajeros; cada cajero solo ve sus propios resultados.
+En **Estadísticas**, el administrador puede comparar los cajeros del negocio
+seleccionado o ver rankings globales de negocios activos: mayores ventas, más
+unidades y menor suma de diferencias absolutas. Desde el ranking global se
+puede abrir el detalle diario de cualquier cajero. Las diferencias se calculan
+sobre cajas cerradas; la vista también muestra la diferencia neta entre
+sobrantes y faltantes.
 
 ### 5. Usuarios por defecto
 

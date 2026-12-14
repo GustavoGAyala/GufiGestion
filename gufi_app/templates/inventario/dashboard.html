@@ -1,0 +1,36 @@
+{% extends "inventario/base.html" %}
+
+{% block title %}Almacenes{% endblock %}
+
+{% block content %}
+    <div class="titulo-pagina">
+        <div>
+            <h2>Almacenes</h2>
+            <p>Organizá los productos y su stock por ubicación.</p>
+        </div>
+        {% if current_user.rol in ["admin", "cliente", "administrador"] and almacenes|length < limite_almacenes %}
+            <a class="boton" href="{{ url_for('inventario.crear_almacen') }}">+ Agregar almacén</a>
+        {% endif %}
+    </div>
+
+    {% if almacenes|length >= limite_almacenes %}
+        <p>Alcanzaste el límite de {{ limite_almacenes }} almacenes del plan Inventario.</p>
+    {% endif %}
+
+    {% if almacenes %}
+        <div class="rejilla">
+            {% for almacen, cantidad_productos in almacenes %}
+                <a class="tarjeta tarjeta-almacen" href="{{ url_for('inventario.detalle_almacen', almacen_id=almacen.id) }}">
+                    <h3>{{ almacen.nombre }}</h3>
+                    <p>{{ almacen.descripcion or "Sin descripción" }}</p>
+                    <span class="contador">{{ cantidad_productos }} productos</span>
+                </a>
+            {% endfor %}
+        </div>
+    {% else %}
+        <section class="panel vacio">
+            <h3>Todavía no hay almacenes</h3>
+            <p>Agregá un almacén para empezar a organizar tus productos.</p>
+        </section>
+    {% endif %}
+{% endblock %}

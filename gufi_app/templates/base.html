@@ -2,6 +2,7 @@
 <html>
 <head>
     <title>{{ config.APP_NAME }}</title>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>

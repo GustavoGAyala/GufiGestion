@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>Productos - {{ config.APP_NAME }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='table-filter.css') }}">
     <style>
         body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }
         header { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; align-items: center; }
@@ -19,6 +20,7 @@
         .btn-peligro { background: #dc2626; }
         .btn-peligro:hover { background: #991b1b; }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>
@@ -28,20 +30,23 @@
         </div>
         <div>
             <span>{{ user.username }} ({{ user.rol }})</span>
-            <a href="{{ url_for('panel') }}">Volver al panel</a> |
-            <a href="{{ url_for('logout') }}">Cerrar sesión</a>
+            <a href="{{ url_for('core.panel') }}">Volver al panel</a> |
+            <a href="{{ url_for('core.logout') }}">Cerrar sesión</a>
         </div>
     </header>
     <div class="panel">
         <h2>Listado de productos</h2>
-        <table>
+        <div class="tabla-herramientas">
+            <input class="buscador-tabla" type="search" data-table-search="tabla-productos" placeholder="Buscar productos..." aria-label="Buscar productos">
+        </div>
+        <table id="tabla-productos">
             <thead>
                 <tr>
                     <th>ID</th>
                     <th>Imagen</th>
                     <th>Nombre</th>
                     <th>Descripción</th>
-                    <th>Precio</th>
+                    <th>Precio neto (sin IVA)</th>
                     <th>Acciones</th>
                 </tr>
             </thead>
@@ -49,26 +54,29 @@
                 {% for p in productos %}
                 <tr>
                     <td>{{ p.id }}</td>
-                    <td><img class="producto" src="{{ url_for('static', filename=p.imagen) }}" alt="{{ p.nombre }}"></td>
+                    <td><img class="producto" src="{{ static_image_url(p.imagen) }}" alt="{{ p.nombre }}"></td>
                     <td>{{ p.nombre }}</td>
                     <td>{{ p.descripcion }}</td>
-                    <td>$ {{ "%.2f"|format(p.precio) }}</td>
+                    <td>{{ p.precio|ars }}</td>
                     <td>
                         {% if user.rol in ['admin', 'cliente'] %}
-                        <a href="{{ url_for('editar_producto', producto_id=p.id) }}">Editar</a> |
-                        <form method="POST" action="{{ url_for('eliminar_producto', producto_id=p.id) }}" style="display:inline;" onsubmit="return confirm('¿Seguro que querés eliminar este producto?');">
+                        <a href="{{ url_for('core.editar_producto', producto_id=p.id) }}">Editar</a> |
+                        <form method="POST" action="{{ url_for('core.eliminar_producto', producto_id=p.id) }}" style="display:inline;" onsubmit="return confirm('¿Seguro que querés eliminar este producto?');">
                             <button type="submit" class="btn btn-peligro" style="padding: 5px 10px;">Eliminar</button>
                         </form>
                         {% endif %}
                     </td>
                 </tr>
+                {% else %}
+                <tr data-empty-state><td colspan="6">No hay productos para mostrar.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
         {% if user.rol in ['admin', 'cliente'] %}
-        <a href="{{ url_for('crear_producto') }}" class="btn">+ Crear nuevo producto</a>
-        <a href="{{ url_for('productos_eliminados') }}" class="btn">Ver productos eliminados</a>
+        <a href="{{ url_for('core.crear_producto') }}" class="btn">+ Crear nuevo producto</a>
+        <a href="{{ url_for('core.productos_eliminados') }}" class="btn">Ver productos eliminados</a>
         {% endif %}
     </div>
+    <script src="{{ url_for('static', filename='table-filter.js') }}" defer></script>
 </body>
 </html>

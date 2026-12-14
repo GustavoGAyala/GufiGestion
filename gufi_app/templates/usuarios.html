@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>Usuarios - {{ config.APP_NAME }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='table-filter.css') }}">
     <style>
         body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }
         header { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; align-items: center; }
@@ -16,6 +17,7 @@
         .btn { display: inline-block; padding: 10px 20px; background: #1e3a8a; color: white; border-radius: 8px; text-decoration: none; margin-top: 20px; }
         .btn:hover { background: #152c66; }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>
@@ -25,13 +27,16 @@
         </div>
         <div>
             <span>{{ user.username }} ({{ user.rol }})</span>
-            <a href="{{ url_for('panel') }}">Volver al panel</a> |
-            <a href="{{ url_for('logout') }}">Cerrar sesión</a>
+            <a href="{{ url_for('core.panel') }}">Volver al panel</a> |
+            <a href="{{ url_for('core.logout') }}">Cerrar sesión</a>
         </div>
     </header>
     <div class="panel">
         <h2>Listado de usuarios</h2>
-        <table>
+        <div class="tabla-herramientas">
+            <input class="buscador-tabla" type="search" data-table-search="tabla-usuarios" placeholder="Buscar usuarios..." aria-label="Buscar usuarios">
+        </div>
+        <table id="tabla-usuarios">
             <thead>
                 <tr>
                     <th>ID</th>
@@ -50,14 +55,17 @@
                     <td>{{ 'Sí' if u.activo else 'No' }}</td>
                     <td>
                         {% if user.rol == 'admin' and u.rol == 'cliente' %}
-                            <a href="{{ url_for('configurar_cliente', usuario_id=u.id) }}">Configurar</a>
+                            <a href="{{ url_for('core.configurar_cliente', usuario_id=u.id) }}">Configurar</a>
                         {% endif %}
                     </td>
                 </tr>
+                {% else %}
+                <tr data-empty-state><td colspan="5">No hay usuarios para mostrar.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
-        <a href="{{ url_for('crear_usuario') }}" class="btn">+ Crear nuevo usuario</a>
+        <a href="{{ url_for('core.crear_usuario') }}" class="btn">+ Crear nuevo usuario</a>
     </div>
+    <script src="{{ url_for('static', filename='table-filter.js') }}" defer></script>
 </body>
 </html>

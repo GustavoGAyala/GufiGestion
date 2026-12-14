@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% set nombre_app = config_cliente.nombre_app if config_cliente else config.APP_NAME %}
+    {% set logo_app = config_cliente.logo if config_cliente else config.LOGO %}
+    <title>Estadísticas - {{ nombre_app }}</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 20px; color: #172033; background: #f3f6fb; font-family: Arial, sans-serif; }
+        header, main { max-width: 1160px; margin: 0 auto 18px; }
+        header { display: flex; align-items: center; gap: 14px; padding: 16px 20px; background: #fff; border-radius: 14px; box-shadow: 0 6px 20px rgba(30,58,138,.08); }
+        header img { width: 52px; height: 52px; object-fit: contain; }
+        header div { flex: 1; }
+        header h1 { margin: 0; color: #1e3a8a; font-size: 26px; }
+        header p { margin: 5px 0 0; color: #64748b; }
+        h2 { margin: 0 0 16px; font-size: 20px; }
+        h3 { margin: 0 0 8px; font-size: 15px; color: #64748b; }
+        a { color: #1e40af; text-decoration: none; }
+        .panel { margin-bottom: 16px; padding: 22px; background: #fff; border-radius: 14px; box-shadow: 0 6px 20px rgba(30,58,138,.07); }
+        .selector { display: flex; align-items: end; gap: 14px; flex-wrap: wrap; }
+        .selector label { display: block; margin-bottom: 6px; font-weight: 700; }
+        select { min-width: 230px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font: inherit; }
+        .resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 14px; }
+        .tarjeta { padding: 18px; border: 1px solid #e5eaf4; border-radius: 12px; background: linear-gradient(145deg, #fff, #f8faff); }
+        .valor { color: #1e3a8a; font-size: 23px; font-weight: 700; }
+        .detalle { margin-top: 5px; color: #64748b; font-size: 13px; }
+        .chart-wrap { position: relative; min-height: 260px; }
+        canvas { display: block; width: 100%; height: 260px; }
+        .chart-legend { display: flex; align-items: center; gap: 8px; color: #64748b; font-size: 13px; }
+        .legend-dot { width: 10px; height: 10px; border-radius: 50%; background: #2563eb; }
+        .grid-rank { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+        .rank-card { padding: 16px; border-radius: 12px; background: #eff6ff; border: 1px solid #dbeafe; }
+        .rank-card strong { display: block; margin-top: 8px; color: #1e3a8a; font-size: 18px; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; min-width: 740px; }
+        th, td { padding: 10px 12px; border-bottom: 1px solid #e8edf5; text-align: left; }
+        th { color: #475569; font-size: 13px; }
+        td { font-size: 14px; }
+        .vacio { color: #64748b; }
+        .flash { padding: 12px; border-radius: 8px; background: #e0e7ff; }
+        @media (max-width: 640px) {
+            body { padding: 12px; }
+            header { flex-wrap: wrap; }
+            header h1 { font-size: 22px; }
+            .panel { padding: 16px; }
+            .valor { font-size: 20px; }
+        }
+    </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
+</head>
+<body>
+    <header>
+        <img src="{{ static_image_url(logo_app) }}" alt="Logo de {{ nombre_app }}">
+        <div>
+            <h1>Estadísticas de cajeros</h1>
+            <p>{{ nombre_app }} · últimos 30 días y acumulados</p>
+        </div>
+        <a href="{{ url_for('core.cajas') }}">Cajas</a> |
+        {% if user.rol == "admin" %}
+            <a href="{{ url_for('core.estadisticas_cajeros', general=1) }}">Estadísticas globales</a> |
+        {% endif %}
+        <a href="{{ url_for('core.panel') }}">Panel</a>
+    </header>
+    <main>
+        {% include "_notificaciones_modal.html" %}
+
+        <section class="panel selector">
+            {% if operadores %}
+                <form method="get" action="{{ url_for('core.estadisticas_cajeros') }}">
+                    <label for="cajero_id">Perfil de cajero</label>
+                    <select id="cajero_id" name="cajero_id" onchange="this.form.submit()">
+                        {% for operador in operadores %}
+                            <option value="{{ operador.id }}" {% if seleccionado and seleccionado.id == operador.id %}selected{% endif %}>
+                                {{ operador.nombre }}{% if operador.rol == "cliente" %} (dueño){% elif operador.rol == "admin" %} (admin){% endif %}
+                            </option>
+                        {% endfor %}
+                    </select>
+                </form>
+            {% else %}
+                <p class="vacio">Todavía no hay cajeros asignados a este negocio.</p>
+            {% endif %}
+            {% if seleccionado %}
+                <p>Estadísticas de <strong>{{ seleccionado.nombre }}</strong></p>
+            {% endif %}
+        </section>
+
+        {% if seleccionado %}
+            <section class="panel">
+                <h2>Resumen acumulado</h2>
+                <div class="resumen">
+                    <article class="tarjeta">
+                        <h3>Ventas registradas</h3>
+                        <div class="valor">{{ seleccionado.ventas|ars }}</div>
+                        <div class="detalle">{{ seleccionado.cantidad_ventas }} ventas</div>
+                    </article>
+                    <article class="tarjeta">
+                        <h3>Productos vendidos</h3>
+                        <div class="valor">{{ seleccionado.unidades }}</div>
+                        <div class="detalle">unidades en total</div>
+                    </article>
+                    <article class="tarjeta">
+                        <h3>Diferencia acumulada</h3>
+                        <div class="valor">{{ seleccionado.diferencia_abs|ars }}</div>
+                        <div class="detalle">suma de diferencias absolutas · {{ seleccionado.cajas_cerradas }} cierres</div>
+                    </article>
+                    <article class="tarjeta">
+                        <h3>Diferencia neta</h3>
+                        <div class="valor">{{ seleccionado.diferencia_neta|ars }}</div>
+                        <div class="detalle">sobrantes menos faltantes</div>
+                    </article>
+                </div>
+            </section>
+
+            <section class="panel">
+                <h2>Ventas por día</h2>
+                <p class="chart-legend"><span class="legend-dot"></span> Total de ventas diarias · ARS</p>
+                <div class="chart-wrap">
+                    <canvas id="ventasChart" role="img" aria-label="Gráfico de ventas diarias de los últimos 30 días"></canvas>
+                </div>
+            </section>
+
+            <section class="panel">
+                <h2>Detalle diario</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Fecha</th><th>Ventas</th><th>Unidades</th><th>Diferencia absoluta</th><th>Diferencia neta</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for dia, datos in dias|reverse %}
+                                <tr>
+                                    <td>{{ dia[8:10] }}/{{ dia[5:7] }}/{{ dia[0:4] }}</td>
+                                    <td>{{ datos.ventas|ars }}</td>
+                                    <td>{{ datos.unidades }}</td>
+                                    <td>{{ datos.diferencia_abs|ars }}</td>
+                                    <td>{{ datos.diferencia_neta|ars }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        {% endif %}
+
+        {% if puede_ver_ranking %}
+            <section class="panel">
+                <h2>Mejores resultados del negocio</h2>
+                <div class="grid-rank">
+                    <article class="rank-card">
+                        <h3>Mayores ventas</h3>
+                        {% if ranking_ventas %}
+                            <strong>{{ ranking_ventas[0].nombre }}</strong>
+                            <span>{{ ranking_ventas[0].ventas|ars }}</span>
+                        {% else %}
+                            <span class="vacio">Sin ventas registradas</span>
+                        {% endif %}
+                    </article>
+                    <article class="rank-card">
+                        <h3>Más productos vendidos</h3>
+                        {% if ranking_unidades %}
+                            <strong>{{ ranking_unidades[0].nombre }}</strong>
+                            <span>{{ ranking_unidades[0].unidades }} unidades</span>
+                        {% else %}
+                            <span class="vacio">Sin productos vendidos</span>
+                        {% endif %}
+                    </article>
+                    <article class="rank-card">
+                        <h3>Menor diferencia de caja</h3>
+                        {% if ranking_diferencias %}
+                            <strong>{{ ranking_diferencias[0].nombre }}</strong>
+                            <span>{{ ranking_diferencias[0].diferencia_abs|ars }} acumulados</span>
+                        {% else %}
+                            <span class="vacio">Sin cajas cerradas</span>
+                        {% endif %}
+                    </article>
+                </div>
+            </section>
+
+            <section class="panel">
+                <h2>Rendimiento de cajeros</h2>
+                {% if ranking_cajeros %}
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr><th>Cajero</th><th>Ventas</th><th>Operaciones</th><th>Unidades</th><th>Diferencia absoluta</th><th>Diferencia neta</th></tr>
+                            </thead>
+                            <tbody>
+                                {% for operador in ranking_cajeros %}
+                                    <tr>
+                                        <td>{{ operador.nombre }}</td>
+                                        <td>{{ operador.ventas|ars }}</td>
+                                        <td>{{ operador.cantidad_ventas }}</td>
+                                        <td>{{ operador.unidades }}</td>
+                                        <td>{{ operador.diferencia_abs|ars }}</td>
+                                        <td>{{ operador.diferencia_neta|ars }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                {% else %}
+                    <p class="vacio">No hay estadísticas de cajeros para mostrar.</p>
+                {% endif %}
+            </section>
+        {% endif %}
+    </main>
+    <script>
+        const dailyData = {{ dias|tojson }};
+        const canvas = document.getElementById('ventasChart');
+
+        function dibujarGrafico() {
+            if (!canvas || dailyData.length === 0) return;
+            const width = canvas.clientWidth;
+            const height = canvas.clientHeight;
+            const ratio = window.devicePixelRatio || 1;
+            canvas.width = width * ratio;
+            canvas.height = height * ratio;
+            const ctx = canvas.getContext('2d');
+            ctx.scale(ratio, ratio);
+
+            const padding = { top: 16, right: 12, bottom: 34, left: 68 };
+            const chartWidth = width - padding.left - padding.right;
+            const chartHeight = height - padding.top - padding.bottom;
+            const values = dailyData.map(([, data]) => data.ventas);
+            const max = Math.max(...values, 1);
+            const step = max / 4;
+            const ars = new Intl.NumberFormat('es-AR', {
+                notation: 'compact',
+                maximumFractionDigits: 1
+            });
+
+            ctx.clearRect(0, 0, width, height);
+            ctx.font = '12px Arial';
+            ctx.textBaseline = 'middle';
+            for (let i = 0; i <= 4; i++) {
+                const y = padding.top + chartHeight - (chartHeight * i / 4);
+                ctx.strokeStyle = '#e8edf5';
+                ctx.beginPath();
+                ctx.moveTo(padding.left, y);
+                ctx.lineTo(width - padding.right, y);
+                ctx.stroke();
+                ctx.fillStyle = '#718096';
+                ctx.textAlign = 'right';
+                ctx.fillText('$ ' + ars.format(step * i), padding.left - 10, y);
+            }
+
+            const points = values.map((value, index) => ({
+                x: padding.left + chartWidth * index / Math.max(values.length - 1, 1),
+                y: padding.top + chartHeight - chartHeight * value / max
+            }));
+            const area = ctx.createLinearGradient(0, padding.top, 0, height - padding.bottom);
+            area.addColorStop(0, 'rgba(37, 99, 235, .24)');
+            area.addColorStop(1, 'rgba(37, 99, 235, .01)');
+            ctx.beginPath();
+            ctx.moveTo(points[0].x, height - padding.bottom);
+            points.forEach(point => ctx.lineTo(point.x, point.y));
+            ctx.lineTo(points[points.length - 1].x, height - padding.bottom);
+            ctx.closePath();
+            ctx.fillStyle = area;
+            ctx.fill();
+
+            ctx.beginPath();
+            points.forEach((point, index) => {
+                if (index === 0) ctx.moveTo(point.x, point.y);
+                else ctx.lineTo(point.x, point.y);
+            });
+            ctx.strokeStyle = '#2563eb';
+            ctx.lineWidth = 3;
+            ctx.lineJoin = 'round';
+            ctx.stroke();
+            points.forEach(point => {
+                ctx.beginPath();
+                ctx.arc(point.x, point.y, 3.5, 0, Math.PI * 2);
+                ctx.fillStyle = '#fff';
+                ctx.fill();
+                ctx.strokeStyle = '#2563eb';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            });
+
+            ctx.fillStyle = '#718096';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'top';
+            const labelIndices = [0, Math.floor((values.length - 1) / 2), values.length - 1];
+            labelIndices.forEach(index => {
+                const [date] = dailyData[index];
+                const label = date.slice(8, 10) + '/' + date.slice(5, 7);
+                ctx.fillText(label, points[index].x, height - padding.bottom + 10);
+            });
+        }
+
+        dibujarGrafico();
+        window.addEventListener('resize', dibujarGrafico);
+    </script>
+</body>
+</html>

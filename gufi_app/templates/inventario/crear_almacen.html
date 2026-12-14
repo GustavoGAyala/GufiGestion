@@ -1,0 +1,19 @@
+{% extends "inventario/base.html" %}
+
+{% block title %}Nuevo almacén{% endblock %}
+
+{% block content %}
+    <section class="panel">
+        <div class="titulo-pagina">
+            <h2>Agregar almacén</h2>
+            <a href="{{ url_for('inventario.dashboard') }}">Volver a almacenes</a>
+        </div>
+        <form method="post">
+            <label for="nombre">Nombre</label>
+            <input id="nombre" name="nombre" maxlength="100" required>
+            <label for="descripcion">Descripción</label>
+            <textarea id="descripcion" name="descripcion" maxlength="300"></textarea>
+            <p><button class="boton" type="submit">Guardar almacén</button></p>
+        </form>
+    </section>
+{% endblock %}

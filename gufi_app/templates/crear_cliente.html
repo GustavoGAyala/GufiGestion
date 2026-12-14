@@ -16,6 +16,7 @@
         .success { color: #16a34a; font-size: 14px; margin-top: 10px; }
         a { color: #1e3a8a; text-decoration: none; }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>
@@ -37,12 +38,8 @@
             <input type="text" name="empresa">
             <button type="submit">Crear cliente</button>
         </form>
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% for category, message in messages %}
-                <p class="{{ 'error' if category == 'error' else 'success' }}">{{ message }}</p>
-            {% endfor %}
-        {% endwith %}
-        <a href="{{ url_for('clientes') }}">Volver al listado</a>
+        {% include "_notificaciones_modal.html" %}
+        <a href="{{ url_for('core.clientes') }}">Volver al listado</a>
     </div>
 </body>
 </html>

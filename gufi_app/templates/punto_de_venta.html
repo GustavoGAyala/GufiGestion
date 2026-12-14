@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% set nombre_app = config_cliente.nombre_app if config_cliente else config.APP_NAME %}
+    {% set logo_app = config_cliente.logo if config_cliente else config.LOGO %}
+    <title>Punto de venta - {{ nombre_app }}</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; color: #1f2937; }
+        header, main { max-width: 1100px; margin: 0 auto 20px; }
+        header { display: flex; align-items: center; gap: 16px; padding: 18px 22px; background: #fff; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,.1); }
+        header img { width: 64px; height: 64px; object-fit: contain; }
+        header div { flex: 1; }
+        header h1 { margin: 0; color: #1e3a8a; font-size: 26px; }
+        h2 { font-size: 20px; }
+        header a, a { color: #1e3a8a; text-decoration: none; }
+        .panel { margin-bottom: 18px; padding: 24px; background: #fff; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,.08); }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; align-items: end; }
+        label { display: block; margin: 10px 0 5px; font-weight: bold; }
+        input, select { width: 100%; padding: 11px 12px; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; }
+        input[readonly] { background: #f1f5f9; }
+        button { padding: 11px 16px; border: 0; border-radius: 8px; background: #1e3a8a; color: #fff; font-weight: bold; cursor: pointer; }
+        button.secundario { background: #475569; }
+        button.quitar { padding: 7px 10px; background: #b91c1c; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 11px; border-bottom: 1px solid #e0e7ff; text-align: left; }
+        th { color: #1e3a8a; }
+        .totales { max-width: 420px; margin: 18px 0 0 auto; }
+        .totales p { display: flex; justify-content: space-between; gap: 18px; margin: 8px 0; }
+        .total { font-size: 1.25rem; color: #1e3a8a; border-top: 2px solid #cbd5e1; padding-top: 12px; }
+        .flash { margin: 0 0 14px; padding: 12px; border-radius: 8px; background: #e0e7ff; }
+        .error, .invalido { color: #b91c1c; }
+        .success { color: #166534; }
+        .estado { color: #475569; }
+        .vacio { padding: 20px; color: #64748b; text-align: center; }
+        .acciones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+        @media (max-width: 700px) {
+            body { padding: 12px; }
+            header { flex-wrap: wrap; }
+            .tabla { overflow-x: auto; }
+        }
+    </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
+</head>
+<body>
+    <header>
+        <img src="{{ static_image_url(logo_app) }}" alt="Logo de {{ nombre_app }}">
+        <div>
+            <h1>{{ nombre_app }} — Punto de venta</h1>
+            <p>Cajero: {{ caja.cajero_username }} · Caja #{{ caja.id }}</p>
+        </div>
+        <a href="{{ url_for('core.cajas') }}">Cajas</a> |
+        <a href="{{ url_for('core.panel') }}">Panel</a>
+    </header>
+    <main>
+        {% include "_notificaciones_modal.html" %}
+
+        <section class="panel">
+            <p class="estado">
+                Cambio inicial: <strong>{{ caja.monto_inicial|ars }}</strong> ·
+                Efectivo esperado en caja: <strong id="efectivoEnCaja">{{ efectivo_esperado|ars }}</strong>
+            </p>
+            <div class="grid">
+                <div>
+                    <label for="almacenSelect">Almacén</label>
+                    <select id="almacenSelect">
+                        <option value="">-- Seleccionar almacén --</option>
+                        {% for almacen in almacenes %}
+                            <option value="{{ almacen.id }}">{{ almacen.nombre }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="productoSelect">Producto</label>
+                    <select id="productoSelect">
+                        <option value="">-- Seleccionar producto --</option>
+                        {% for item in productos_en_almacen %}
+                            <option value="{{ item.producto_id }}"
+                                    data-almacen-id="{{ item.almacen_id }}"
+                                    data-stock="{{ item.cantidad }}"
+                                    data-precio="{{ item.producto.precio }}"
+                                    data-nombre="{{ item.producto.nombre }}"
+                                    data-almacen-nombre="{{ item.almacen.nombre }}">
+                                {{ item.producto.nombre }} — {{ item.producto.precio|ars }}
+                                (stock: {{ item.cantidad }}, {{ item.almacen.nombre }})
+                            </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label for="cantidadInput">Cantidad</label>
+                    <input id="cantidadInput" type="number" min="1" step="1" value="1">
+                </div>
+                <div>
+                    <button class="secundario" id="agregarProducto" type="button">Agregar producto</button>
+                </div>
+            </div>
+            {% if not productos_en_almacen %}
+                <p class="vacio">No hay productos con stock. Cargá stock desde Inventario para poder vender.</p>
+            {% endif %}
+            <p id="avisoProducto" class="estado" aria-live="polite"></p>
+        </section>
+
+        <form id="ventaForm" method="post" action="{{ url_for('core.registrar_venta_pos') }}">
+            <section class="panel">
+                <h2>Productos de la venta</h2>
+                <input type="hidden" name="items_json" id="itemsJson" value="[]">
+                <div class="tabla">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Producto</th><th>Almacén</th><th>Cantidad</th>
+                                <th>Precio unitario neto</th><th>Subtotal</th><th></th>
+                            </tr>
+                        </thead>
+                        <tbody id="carrito">
+                            <tr><td class="vacio" colspan="6">Agregá productos para comenzar.</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="totales">
+                    <p><span>Subtotal neto</span><strong id="subtotal">ARS $ 0,00</strong></p>
+                    <p><span>IVA 21%</span><strong id="iva">ARS $ 0,00</strong></p>
+                    <p class="total"><span>Total</span><strong id="total">ARS $ 0,00</strong></p>
+                </div>
+            </section>
+
+            <section class="panel">
+                <h2>Cliente y medios de pago</h2>
+                <label for="clienteId">Cliente</label>
+                <select id="clienteId" name="cliente_id" required>
+                    <option value="">-- Seleccionar cliente --</option>
+                    {% for cliente in clientes %}
+                        <option value="{{ cliente.id }}">{{ cliente.nombre }} {{ cliente.apellido }}{% if cliente.empresa %} — {{ cliente.empresa }}{% endif %}</option>
+                    {% endfor %}
+                </select>
+                <p>El precio de los productos es neto. El sistema agrega el 21% de IVA. Podés dividir el pago entre efectivo y débito.</p>
+                <div class="grid">
+                    <div>
+                        <label for="efectivoEntregado">Efectivo entregado (ARS $)</label>
+                        <input id="efectivoEntregado" name="efectivo_entregado" type="number" min="0" step="0.01" value="0">
+                    </div>
+                    <div>
+                        <label for="debito">Débito aplicado (ARS $)</label>
+                        <input id="debito" name="debito" type="number" min="0" step="0.01" value="0">
+                    </div>
+                </div>
+                <p id="estadoPago" class="estado" aria-live="polite">Agregá productos para calcular el pago.</p>
+                <div class="acciones">
+                    <button id="confirmarVenta" type="submit">Cobrar y registrar venta</button>
+                    <a class="boton" href="{{ url_for('core.cajas') }}">Volver a cajas</a>
+                </div>
+            </section>
+        </form>
+    </main>
+    <script>
+        const almacenSelect = document.getElementById('almacenSelect');
+        const productoSelect = document.getElementById('productoSelect');
+        const cantidadInput = document.getElementById('cantidadInput');
+        const agregarProducto = document.getElementById('agregarProducto');
+        const avisoProducto = document.getElementById('avisoProducto');
+        const carritoBody = document.getElementById('carrito');
+        const itemsJson = document.getElementById('itemsJson');
+        const efectivoInput = document.getElementById('efectivoEntregado');
+        const debitoInput = document.getElementById('debito');
+        const estadoPago = document.getElementById('estadoPago');
+        const efectivoActualCentavos = Math.round(Number({{ efectivo_esperado }}) * 100);
+        const cart = [];
+        let totalCentavos = 0;
+        const formatoARS = new Intl.NumberFormat('es-AR', {
+            style: 'currency',
+            currency: 'ARS'
+        });
+
+        function dinero(centavos) {
+            return formatoARS.format(centavos / 100);
+        }
+
+        function filtrarProductos() {
+            const almacenId = almacenSelect.value;
+            Array.from(productoSelect.options).forEach(opcion => {
+                if (opcion.dataset.almacenId) {
+                    opcion.hidden = opcion.dataset.almacenId !== almacenId;
+                    opcion.disabled = opcion.hidden;
+                }
+            });
+            const seleccion = productoSelect.options[productoSelect.selectedIndex];
+            if (seleccion && seleccion.dataset.almacenId &&
+                seleccion.dataset.almacenId !== almacenId) {
+                productoSelect.value = '';
+            }
+        }
+
+        function renderizar() {
+            carritoBody.replaceChildren();
+            if (cart.length === 0) {
+                const row = carritoBody.insertRow();
+                const cell = row.insertCell();
+                cell.colSpan = 6;
+                cell.className = 'vacio';
+                cell.textContent = 'Agregá productos para comenzar.';
+            }
+
+            let subtotalCentavos = 0;
+            cart.forEach((item, index) => {
+                const row = carritoBody.insertRow();
+                const lineCentavos = item.precioCentavos * item.cantidad;
+                subtotalCentavos += lineCentavos;
+                [
+                    item.nombre,
+                    item.almacenNombre,
+                    String(item.cantidad),
+                    dinero(item.precioCentavos),
+                    dinero(lineCentavos)
+                ].forEach(text => {
+                    row.insertCell().textContent = text;
+                });
+                const action = row.insertCell();
+                const remove = document.createElement('button');
+                remove.type = 'button';
+                remove.className = 'quitar';
+                remove.textContent = 'Quitar';
+                remove.addEventListener('click', () => {
+                    cart.splice(index, 1);
+                    renderizar();
+                });
+                action.appendChild(remove);
+            });
+
+            const ivaCentavos = Math.round(subtotalCentavos * 21 / 100);
+            totalCentavos = subtotalCentavos + ivaCentavos;
+            document.getElementById('subtotal').textContent = dinero(subtotalCentavos);
+            document.getElementById('iva').textContent = dinero(ivaCentavos);
+            document.getElementById('total').textContent = dinero(totalCentavos);
+            itemsJson.value = JSON.stringify(cart.map(item => ({
+                producto_id: item.productoId,
+                almacen_id: item.almacenId,
+                cantidad: item.cantidad
+            })));
+            actualizarPago();
+        }
+
+        function actualizarPago() {
+            const debitoCentavos = Math.round((Number(debitoInput.value) || 0) * 100);
+            const efectivoCentavos = Math.round((Number(efectivoInput.value) || 0) * 100);
+            const efectivoNecesario = totalCentavos - debitoCentavos;
+            estadoPago.className = 'estado';
+
+            if (debitoCentavos > totalCentavos) {
+                estadoPago.textContent = 'El débito no puede superar el total.';
+                estadoPago.className = 'invalido';
+                return;
+            }
+            if (efectivoCentavos < efectivoNecesario) {
+                estadoPago.textContent = 'Falta cubrir ' +
+                    dinero(efectivoNecesario - efectivoCentavos) + '.';
+                estadoPago.className = 'invalido';
+                return;
+            }
+
+            const cambioCentavos = efectivoCentavos - efectivoNecesario;
+            estadoPago.textContent = 'Cambio: ' + dinero(cambioCentavos) +
+                ' · Efectivo esperado después de la venta: ' +
+                dinero(efectivoActualCentavos + efectivoNecesario) + '.';
+        }
+
+        agregarProducto.addEventListener('click', () => {
+            const opcion = productoSelect.options[productoSelect.selectedIndex];
+            const cantidad = parseInt(cantidadInput.value, 10);
+            if (!almacenSelect.value || !opcion || !opcion.dataset.almacenId) {
+                avisoProducto.textContent = 'Elegí un almacén y un producto.';
+                window.showFlashModal(avisoProducto.textContent);
+                return;
+            }
+            if (!Number.isInteger(cantidad) || cantidad < 1) {
+                avisoProducto.textContent = 'Ingresá una cantidad válida.';
+                window.showFlashModal(avisoProducto.textContent);
+                return;
+            }
+
+            const productoId = parseInt(opcion.value, 10);
+            const existente = cart.find(item =>
+                item.productoId === productoId &&
+                item.almacenId === parseInt(almacenSelect.value, 10)
+            );
+            const nuevaCantidad = cantidad + (existente ? existente.cantidad : 0);
+            if (nuevaCantidad > parseInt(opcion.dataset.stock, 10)) {
+                avisoProducto.textContent = 'La cantidad supera el stock disponible.';
+                window.showFlashModal(avisoProducto.textContent);
+                return;
+            }
+
+            const item = existente || {
+                productoId,
+                almacenId: parseInt(almacenSelect.value, 10),
+                nombre: opcion.dataset.nombre,
+                almacenNombre: opcion.dataset.almacenNombre,
+                precioCentavos: Math.round(Number(opcion.dataset.precio) * 100),
+                cantidad: 0
+            };
+            item.cantidad = nuevaCantidad;
+            if (!existente) cart.push(item);
+            avisoProducto.textContent = '';
+            renderizar();
+        });
+
+        almacenSelect.addEventListener('change', filtrarProductos);
+        efectivoInput.addEventListener('input', actualizarPago);
+        debitoInput.addEventListener('input', actualizarPago);
+        document.getElementById('ventaForm').addEventListener('submit', event => {
+            if (cart.length === 0) {
+                event.preventDefault();
+                estadoPago.textContent = 'Agregá al menos un producto.';
+                estadoPago.className = 'invalido';
+                window.showFlashModal(estadoPago.textContent);
+                return;
+            }
+            const debitoCentavos = Math.round((Number(debitoInput.value) || 0) * 100);
+            const efectivoCentavos = Math.round((Number(efectivoInput.value) || 0) * 100);
+            if (debitoCentavos > totalCentavos ||
+                efectivoCentavos < totalCentavos - debitoCentavos) {
+                event.preventDefault();
+                actualizarPago();
+                window.showFlashModal(estadoPago.textContent);
+            }
+        });
+
+        filtrarProductos();
+        renderizar();
+    </script>
+</body>
+</html>

@@ -52,11 +52,12 @@
         }
         button:hover { background: #2563eb; }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>
         <h2>{{ config.APP_NAME }} - Recreo</h2>
-        <a href="{{ url_for('panel') }}">Volver al panel</a>
+        <a href="{{ url_for('core.panel') }}">Volver al panel</a>
     </header>
 
     <canvas id="juego" width="720" height="400"></canvas>
@@ -318,7 +319,7 @@
                 localStorage.setItem('recordPlatformer', puntaje);
                 recordEl.textContent = puntaje;
             }
-            fetch('{{ url_for("guardar_puntaje") }}', {
+            fetch('{{ url_for("core.guardar_puntaje") }}', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ puntaje: puntaje })
@@ -338,7 +339,7 @@
         }
 
         function verRanking() {
-            window.location.href = '{{ url_for("ranking") }}';
+            window.location.href = '{{ url_for("core.ranking") }}';
         }
 
         document.addEventListener('keydown', e => {

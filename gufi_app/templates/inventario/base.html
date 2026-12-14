@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Inventario{% endblock %} - {{ config.APP_NAME }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='table-filter.css') }}">
+    <style>
+        :root {
+            --primario: {{ app_primary_color }};
+            --fondo: #f4f6f8;
+            --borde: #e0e7ff;
+            --texto: #1f2937;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            padding: 24px;
+            background: var(--fondo);
+            color: var(--texto);
+            font-family: Arial, sans-serif;
+        }
+        .encabezado {
+            max-width: 1200px;
+            margin: 0 auto 22px;
+            padding: 18px 24px;
+            display: flex;
+            align-items: center;
+            gap: 18px;
+            background: #fff;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, .1);
+        }
+        .logo { width: 72px; height: 72px; object-fit: contain; }
+        .marca { flex: 1; }
+        .marca h1 { margin: 0; color: var(--primario); font-size: 25px; }
+        .marca p { margin: 5px 0 0; color: #64748b; }
+        .sesion { display: flex; align-items: center; gap: 14px; }
+        .rol {
+            padding: 7px 12px;
+            border-radius: 6px;
+            background: #e0e7ff;
+            color: var(--primario);
+            font-weight: bold;
+        }
+        a { color: var(--primario); text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        .contenedor { max-width: 1200px; margin: 0 auto; }
+        .navegacion {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .navegacion a, .boton {
+            display: inline-block;
+            padding: 11px 16px;
+            border: 0;
+            border-radius: 8px;
+            background: var(--primario);
+            color: white;
+            font-weight: bold;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .navegacion a.secundario { background: white; color: var(--primario); }
+        .tarjeta, .panel {
+            padding: 22px;
+            border-radius: 12px;
+            background: white;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, .08);
+        }
+        .titulo-pagina {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
+        .titulo-pagina h2 { margin: 0; color: var(--primario); }
+        .rejilla {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 16px;
+        }
+        .tarjeta-almacen { display: block; color: var(--texto); }
+        .tarjeta-almacen h3 { margin: 0 0 8px; color: var(--primario); }
+        .contador { color: #64748b; font-weight: bold; }
+        .miniatura-producto { width: 48px; height: 48px; object-fit: cover; border-radius: 7px; background: #e0e7ff; }
+        .formularios {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 18px;
+            margin: 20px 0;
+        }
+        label { display: block; margin: 12px 0 5px; font-weight: bold; }
+        input, select, textarea {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 7px;
+            font: inherit;
+        }
+        textarea { min-height: 84px; resize: vertical; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 12px; border-bottom: 1px solid var(--borde); text-align: left; }
+        th { color: var(--primario); }
+        .flash { margin: 0 0 16px; padding: 12px 16px; border-radius: 8px; background: #e0e7ff; }
+        .vacio { padding: 30px; text-align: center; color: #64748b; }
+        .acciones { display: flex; align-items: center; gap: 8px; }
+        .acciones form { margin: 0; }
+        .boton-secundario { padding: 8px 12px; border: 1px solid var(--borde); border-radius: 7px; background: #fff; color: var(--primario); cursor: pointer; }
+        details > summary { cursor: pointer; }
+        details > summary::-webkit-details-marker { display: none; }
+        @media (max-width: 680px) {
+            body { padding: 12px; }
+            .encabezado { align-items: flex-start; flex-wrap: wrap; padding: 16px; }
+            .logo { width: 56px; height: 56px; }
+            .sesion { width: 100%; justify-content: space-between; }
+            .titulo-pagina { align-items: flex-start; flex-direction: column; }
+            .tabla-contenedor { overflow-x: auto; }
+        }
+    </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
+</head>
+<body>
+    {% set nombre_app = config_cliente.nombre_app if config_cliente else config.APP_NAME %}
+    {% set logo_app = config_cliente.logo if config_cliente else config.LOGO %}
+    <header class="encabezado">
+        <img class="logo" src="{{ url_for('static', filename=logo_app) }}" alt="Logo de {{ nombre_app }}">
+        <div class="marca">
+            <h1>{{ nombre_app }}</h1>
+            <p>Gestión de inventario</p>
+        </div>
+        <div class="sesion">
+            <span class="rol">
+                {% if current_user.rol in ["cliente", "administrador"] %}
+                    Administrador del negocio
+                {% else %}
+                    {{ current_user.rol|capitalize }}
+                {% endif %}
+            </span>
+            <a href="{{ url_for('core.logout') }}">Cerrar sesión</a>
+        </div>
+    </header>
+    <div class="contenedor">
+        <nav class="navegacion">
+            <a class="secundario" href="{{ url_for('core.panel') }}">Panel principal</a>
+            <a href="{{ url_for('inventario.dashboard') }}">Almacenes</a>
+            <a class="secundario" href="{{ url_for('inventario.stock') }}">Stock</a>
+        </nav>
+        {% include "_notificaciones_modal.html" %}
+        <main>{% block content %}{% endblock %}</main>
+    </div>
+    <script src="{{ url_for('static', filename='table-filter.js') }}" defer></script>
+</body>
+</html>

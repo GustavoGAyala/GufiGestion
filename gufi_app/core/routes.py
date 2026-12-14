@@ -1,19 +1,59 @@
-from flask import (
-    Blueprint,
-    redirect,
-    url_for,
-    flash,
-)
-from flask_login import current_user
-from ..models import (
-    db,
-)
 import os
+import json
+import re
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import wraps
 
-core_bp = Blueprint("core", __name__)
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
+from flask_login import (
+    current_user,
+    login_required,
+    login_user,
+    logout_user,
+)
+from sqlalchemy import create_engine, func, or_
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy.orm import joinedload, sessionmaker
+from werkzeug.utils import safe_join
 
-# Rutas para obtener la sesión de DB del tenant actual
+from .. import formatear_pesos_argentinos, normalizar_plan
+from ..models import (
+    Almacen,
+    Caja,
+    ConfiguracionCliente,
+    Cliente,
+    ItemVentaPOS,
+    Movimiento,
+    PagoVentaPOS,
+    Producto,
+    ProductoAlmacen,
+    ProductoEliminado,
+    Puntaje,
+    Usuario,
+    VentaPOS,
+    db,
+    utcnow_naive,
+)
+from ..product_images import (
+    ProductImageError,
+    remove_product_image,
+    save_product_image,
+)
+
+
+core_bp = Blueprint("core", __name__)
 DB_FOLDER = os.path.join(os.path.dirname(__file__), "..", "..", "instance", "clientes")
 
 
@@ -21,28 +61,1904 @@ def get_cliente_db_path(tenant_id):
     return os.path.join(DB_FOLDER, f"cliente_{tenant_id}.db")
 
 
-def get_db_session():
-    # Esta función se define en el contexto de la app, pero la replicamos aquí
-    # para que el Blueprint pueda usarla. En una refactorización más profunda,
-    # se podría importar desde un módulo de utilidades.
+@core_bp.app_template_global()
+def static_image_url(filename):
+    static_folder = current_app.static_folder or ""
+    image_path = safe_join(static_folder, filename or "")
+    if image_path and os.path.isfile(image_path):
+        return url_for("static", filename=filename)
+    return url_for("static", filename=current_app.config["LOGO"])
 
-    # ... (la lógica de get_tenant_id se mantiene igual)
-    return db.session  # Placeholder, se debe ajustar en la app real
+
+def get_tenant_id():
+    if not current_user.is_authenticated:
+        return None
+    if current_user.rol == "admin":
+        return session.get("tenant_activo")
+    if current_user.rol == "cliente":
+        return current_user.id
+    if current_user.rol in ("cajero", "administrador"):
+        return current_user.tenant_id
+    return None
+
+
+def get_plan_tenant(tenant_id):
+    if tenant_id is None:
+        return current_app.config["PLAN_CLIENTE"]
+    tenant = db.session.get(Usuario, tenant_id)
+    if tenant is None or tenant.rol != "cliente":
+        return "core"
+    return normalizar_plan(tenant.plan)
+
+
+def get_plan_actual():
+    if not current_user.is_authenticated:
+        return current_app.config["PLAN_CLIENTE"]
+    if current_user.rol == "admin":
+        tenant_id = session.get("tenant_activo")
+        if tenant_id is None:
+            return current_app.config["PLAN_CLIENTE"]
+        return get_plan_tenant(tenant_id)
+    return get_plan_tenant(get_tenant_id())
+
+
+def get_db_session():
+    tenant_id = get_tenant_id()
+    if tenant_id is None:
+        return db.session
+
+    engine = create_engine(f"sqlite:///{get_cliente_db_path(tenant_id)}")
+    db.metadata.create_all(engine)
+    session_factory = sessionmaker(bind=engine)
+    return session_factory()
+
+
+def init_cliente_db(tenant_id):
+    engine = create_engine(f"sqlite:///{get_cliente_db_path(tenant_id)}")
+    db.metadata.create_all(engine)
+    engine.dispose()
 
 
 def rol_requerido(*roles):
-    def decorator(f):
-        @wraps(f)
+    def decorator(view):
+        @wraps(view)
         def decorated_function(*args, **kwargs):
             if not current_user.is_authenticated or current_user.rol not in roles:
                 flash("No tenés permiso para acceder a esta sección.", "error")
                 return redirect(url_for("core.panel"))
-            return f(*args, **kwargs)
+            return view(*args, **kwargs)
 
         return decorated_function
 
     return decorator
 
 
-# ... (Todas las rutas: /panel, /usuarios, /clientes, /vender, /productos, /juego, etc.)
-# Se deben cambiar los 'url_for' para que apunten al Blueprint 'core' (ej: url_for('core.panel')).
+@core_bp.app_context_processor
+def inject_config():
+    tenant_id = get_tenant_id()
+    config_cliente = None
+    if tenant_id is not None:
+        config_cliente = db.session.get(ConfiguracionCliente, tenant_id)
+    configured_color = config_cliente.color_primario if config_cliente else ""
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", configured_color):
+        configured_color = "#1e3a8a"
+    return {
+        "config_cliente": config_cliente,
+        "tenant_id": tenant_id,
+        "app_primary_color": configured_color,
+        "app_theme_key": f"gufi-theme-{tenant_id or 'global'}",
+    }
+
+
+@core_bp.route("/")
+def inicio():
+    if current_user.is_authenticated:
+        return redirect(url_for("core.panel"))
+    return redirect(url_for("core.login"))
+
+
+@core_bp.route("/login", methods=["GET", "POST"])
+def login():
+    if current_user.is_authenticated:
+        return redirect(url_for("core.panel"))
+
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        usuario = Usuario.query.filter_by(username=username).first()
+
+        if usuario and usuario.activo and usuario.check_password(password):
+            tenant_id = usuario.id if usuario.rol == "cliente" else usuario.tenant_id
+            tenant_activo = True
+            if usuario.rol in ("cajero", "administrador"):
+                tenant = db.session.get(Usuario, tenant_id) if tenant_id else None
+                tenant_activo = bool(
+                    tenant and tenant.rol == "cliente" and tenant.activo
+                )
+            if tenant_activo:
+                login_user(usuario)
+                if tenant_id is not None:
+                    init_cliente_db(tenant_id)
+                return redirect(url_for("core.panel"))
+
+        flash("Usuario o contraseña incorrectos, o usuario deshabilitado.", "error")
+
+    return render_template("login.html", config=current_app.config)
+
+
+@core_bp.route("/logout")
+@login_required
+def logout():
+    session.pop("tenant_activo", None)
+    session.pop("caja_activa_id", None)
+    session.pop("caja_activa_tenant_id", None)
+    logout_user()
+    return redirect(url_for("core.login"))
+
+
+@core_bp.route("/panel")
+@login_required
+def panel():
+    resumen_panel = None
+    estadisticas_cajeros_panel = []
+    plan = get_plan_actual()
+    if current_user.rol == "admin":
+        datos = _datos_estadisticas_globales_admin()
+        resumen_panel = {
+            "titulo": "Estadísticas globales",
+            "negocios": len(datos["clientes"]),
+            "cajeros": len(datos["cajeros"]),
+            "ventas": datos["total_ventas"],
+            "cantidad_ventas": sum(
+                negocio["cantidad_ventas"] for negocio in datos["clientes"]
+            ),
+            "unidades": datos["total_unidades"],
+            "diferencia_abs": datos["total_diferencias"],
+            "diferencia_neta": sum(
+                cajero["diferencia_neta"] for cajero in datos["cajeros"]
+            ),
+        }
+        estadisticas_cajeros_panel = datos["cajeros"]
+    else:
+        tenant_id = get_tenant_id()
+        if tenant_id is not None:
+            db_sess = get_db_session()
+            try:
+                if plan == "core" and current_user.rol == "cliente":
+                    resumen = _resumen_core_tenant(db_sess)
+                    resumen_panel = {
+                        "titulo": "Estadísticas",
+                        "core": True,
+                        **resumen,
+                    }
+                elif plan == "inventario":
+                    cajeros = (
+                        Usuario.query.filter_by(rol="cajero", tenant_id=tenant_id)
+                        .order_by(Usuario.username)
+                        .all()
+                    )
+                    operadores = (
+                        [current_user] if current_user.rol == "cajero" else cajeros
+                    )
+                    metricas = _estadisticas_por_cajero(db_sess, operadores)
+                    if current_user.rol in ("cliente", "administrador"):
+                        resumen = _resumen_global_tenant(db_sess)
+                        titulo = "Estadísticas de tu negocio"
+                    else:
+                        resumen = (
+                            metricas[0]
+                            if metricas
+                            else {
+                                "ventas": 0.0,
+                                "cantidad_ventas": 0,
+                                "unidades": 0,
+                                "diferencia_abs": 0.0,
+                                "diferencia_neta": 0.0,
+                            }
+                        )
+                        titulo = "Tus estadísticas"
+                    resumen_panel = {
+                        "titulo": titulo,
+                        "negocios": 1,
+                        "cajeros": len(operadores),
+                        **resumen,
+                    }
+                    estadisticas_cajeros_panel = metricas
+            finally:
+                db_sess.close()
+
+    tenants = []
+    if current_user.rol == "admin":
+        tenants = Usuario.query.filter_by(rol="cliente", activo=True).all()
+
+    return render_template(
+        "panel.html",
+        config=current_app.config,
+        user=current_user,
+        resumen_panel=resumen_panel,
+        estadisticas_cajeros_panel=estadisticas_cajeros_panel,
+        tenants=tenants,
+        tenant_activo=session.get("tenant_activo"),
+        plan=plan,
+    )
+
+
+def _estadisticas_por_cajero(db_sess, operadores):
+    operador_ids = [operador.id for operador in operadores]
+    estadisticas = [
+        {
+            "id": operador.id,
+            "nombre": operador.username,
+            "negocio": None,
+            "ventas": 0.0,
+            "cantidad_ventas": 0,
+            "unidades": 0,
+            "diferencia_abs": 0.0,
+            "diferencia_neta": 0.0,
+            "cajas_cerradas": 0,
+        }
+        for operador in operadores
+    ]
+    por_id = {operador["id"]: operador for operador in estadisticas}
+    if not operador_ids:
+        return estadisticas
+
+    for cajero_id, ventas, cantidad in (
+        db_sess.query(
+            VentaPOS.cajero_id,
+            func.sum(VentaPOS.total),
+            func.count(VentaPOS.id),
+        )
+        .filter(VentaPOS.cajero_id.in_(operador_ids))
+        .group_by(VentaPOS.cajero_id)
+    ):
+        por_id[cajero_id]["ventas"] = float(ventas or 0)
+        por_id[cajero_id]["cantidad_ventas"] = int(cantidad or 0)
+
+    for cajero_id, unidades in (
+        db_sess.query(
+            VentaPOS.cajero_id,
+            func.sum(ItemVentaPOS.cantidad),
+        )
+        .join(ItemVentaPOS, ItemVentaPOS.venta_id == VentaPOS.id)
+        .filter(VentaPOS.cajero_id.in_(operador_ids))
+        .group_by(VentaPOS.cajero_id)
+    ):
+        por_id[cajero_id]["unidades"] = int(unidades or 0)
+
+    for cajero_id, diferencia_abs, diferencia_neta, cierres in (
+        db_sess.query(
+            Caja.cajero_id,
+            func.sum(func.abs(Caja.diferencia)),
+            func.sum(Caja.diferencia),
+            func.count(Caja.id),
+        )
+        .filter(
+            Caja.cajero_id.in_(operador_ids),
+            Caja.cerrada_en.is_not(None),
+            Caja.diferencia.is_not(None),
+        )
+        .group_by(Caja.cajero_id)
+    ):
+        por_id[cajero_id]["diferencia_abs"] = float(diferencia_abs or 0)
+        por_id[cajero_id]["diferencia_neta"] = float(diferencia_neta or 0)
+        por_id[cajero_id]["cajas_cerradas"] = int(cierres or 0)
+    return estadisticas
+
+
+def _resumen_global_tenant(db_sess):
+    ventas, cantidad = db_sess.query(
+        func.coalesce(func.sum(VentaPOS.total), 0.0),
+        func.count(VentaPOS.id),
+    ).one()
+    unidades = db_sess.query(func.coalesce(func.sum(ItemVentaPOS.cantidad), 0)).scalar()
+    diferencia_abs, diferencia_neta = (
+        db_sess.query(
+            func.coalesce(func.sum(func.abs(Caja.diferencia)), 0.0),
+            func.coalesce(func.sum(Caja.diferencia), 0.0),
+        )
+        .filter(
+            Caja.cerrada_en.is_not(None),
+            Caja.diferencia.is_not(None),
+        )
+        .one()
+    )
+    return {
+        "ventas": float(ventas or 0),
+        "cantidad_ventas": int(cantidad or 0),
+        "unidades": int(unidades or 0),
+        "diferencia_abs": float(diferencia_abs or 0),
+        "diferencia_neta": float(diferencia_neta or 0),
+    }
+
+
+def _resumen_core_tenant(db_sess):
+    clientes = db_sess.query(func.count(Cliente.id)).scalar()
+    ventas, cantidad_ventas = (
+        db_sess.query(
+            func.coalesce(func.sum(Movimiento.monto), 0.0),
+            func.count(Movimiento.id),
+        )
+        .filter(Movimiento.tipo == "venta")
+        .one()
+    )
+    devoluciones = (
+        db_sess.query(func.coalesce(func.sum(Movimiento.monto), 0.0))
+        .filter(Movimiento.tipo == "devolucion")
+        .scalar()
+    )
+    pagos = (
+        db_sess.query(func.coalesce(func.sum(Movimiento.monto), 0.0))
+        .filter(Movimiento.tipo == "pago")
+        .scalar()
+    )
+    return {
+        "clientes": int(clientes or 0),
+        "ventas": float(ventas or 0),
+        "cantidad_ventas": int(cantidad_ventas or 0),
+        "devoluciones": float(devoluciones or 0),
+        "pagos": float(pagos or 0),
+    }
+
+
+@core_bp.route("/admin/seleccionar_tenant/<int:tenant_id>")
+@login_required
+@rol_requerido("admin")
+def seleccionar_tenant(tenant_id):
+    tenant = db.session.get(Usuario, tenant_id)
+    if tenant is None:
+        abort(404)
+    if tenant.rol != "cliente":
+        flash("El usuario seleccionado no es un cliente.", "error")
+        return redirect(url_for("core.panel"))
+
+    session["tenant_activo"] = tenant_id
+    session.pop("caja_activa_id", None)
+    session.pop("caja_activa_tenant_id", None)
+    flash(f"Ahora administrás el cliente {tenant.username}.", "success")
+    if request.args.get("next") == "estadisticas":
+        params = {}
+        cajero_id = request.args.get("cajero_id", type=int)
+        if cajero_id is not None:
+            params["cajero_id"] = cajero_id
+        return redirect(url_for("core.estadisticas_cajeros", **params))
+    return redirect(url_for("core.panel"))
+
+
+@core_bp.route("/admin/limpiar_tenant")
+@login_required
+@rol_requerido("admin")
+def limpiar_tenant():
+    session.pop("tenant_activo", None)
+    session.pop("caja_activa_id", None)
+    session.pop("caja_activa_tenant_id", None)
+    flash("Volviste a la vista global de administrador.", "success")
+    return redirect(url_for("core.panel"))
+
+
+@core_bp.route("/usuarios")
+@login_required
+@rol_requerido("admin", "cliente", "administrador")
+def usuarios():
+    tenant_id = get_tenant_id()
+    if current_user.rol == "admin" and tenant_id is None:
+        lista_usuarios = Usuario.query.all()
+    else:
+        lista_usuarios = Usuario.query.filter_by(tenant_id=tenant_id).all()
+    return render_template(
+        "usuarios.html",
+        config=current_app.config,
+        user=current_user,
+        usuarios=lista_usuarios,
+    )
+
+
+def _resumen_cupos_usuarios(tenant_id, plan):
+    limite_cajeros = 6 if plan == "inventario" else 3
+    limite_administradores = 2 if plan == "inventario" else 1
+    cajeros = 0
+    administradores_extra = 0
+    if tenant_id is not None:
+        cajeros = Usuario.query.filter_by(
+            rol="cajero", tenant_id=tenant_id, activo=True
+        ).count()
+        administradores_extra = Usuario.query.filter_by(
+            rol="administrador", tenant_id=tenant_id, activo=True
+        ).count()
+    cantidad_administradores = 1 + administradores_extra if tenant_id else 0
+    return {
+        "cantidad_cajeros": cajeros,
+        "limite_cajeros": limite_cajeros,
+        "cantidad_administradores": cantidad_administradores,
+        "limite_administradores": limite_administradores,
+        "puede_crear_cajero": tenant_id is not None and cajeros < limite_cajeros,
+        "puede_crear_administrador": (
+            tenant_id is not None
+            and plan == "inventario"
+            and cantidad_administradores < limite_administradores
+        ),
+    }
+
+
+@core_bp.route("/usuarios/crear", methods=["GET", "POST"])
+@login_required
+@rol_requerido("admin", "cliente", "administrador")
+def crear_usuario():
+    tenant_id = get_tenant_id()
+    plan = get_plan_actual()
+    cupos = _resumen_cupos_usuarios(tenant_id, plan)
+
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        rol = request.form.get("rol", "")
+
+        es_admin_global = current_user.rol == "admin" and tenant_id is None
+        puede_crear_cliente = es_admin_global
+        puede_crear_admin_sistema = es_admin_global
+        puede_crear_admin_negocio = (
+            current_user.rol in ("cliente", "admin")
+            and cupos["puede_crear_administrador"]
+        )
+
+        if not username or not password:
+            flash("Completá los datos del usuario.", "error")
+            return redirect(url_for("core.crear_usuario"))
+        if rol == "admin" and not puede_crear_admin_sistema:
+            flash(
+                "Solo el administrador global puede crear administradores del sistema.",
+                "error",
+            )
+            return redirect(url_for("core.crear_usuario"))
+        if rol == "cliente" and not puede_crear_cliente:
+            flash("Solo el administrador global puede crear negocios.", "error")
+            return redirect(url_for("core.crear_usuario"))
+        if rol == "cajero":
+            if tenant_id is None:
+                flash("Seleccioná un negocio antes de crear un cajero.", "error")
+                return redirect(url_for("core.crear_usuario"))
+            if not cupos["puede_crear_cajero"]:
+                flash(
+                    f"El plan {plan.capitalize()} permite hasta "
+                    f"{cupos['limite_cajeros']} cajeros activos.",
+                    "error",
+                )
+                return redirect(url_for("core.crear_usuario"))
+        elif rol == "administrador":
+            if not puede_crear_admin_negocio:
+                flash(
+                    "El administrador adicional solo está disponible en el plan "
+                    "Inventario y dentro del cupo del negocio.",
+                    "error",
+                )
+                return redirect(url_for("core.crear_usuario"))
+        elif rol not in ("admin", "cliente"):
+            flash("Seleccioná un rol válido.", "error")
+            return redirect(url_for("core.crear_usuario"))
+
+        if Usuario.query.filter_by(username=username).first():
+            flash("Ese usuario ya existe.", "error")
+            return redirect(url_for("core.crear_usuario"))
+
+        if rol == "cliente" and current_user.rol == "admin":
+            try:
+                plan = normalizar_plan(request.form.get("plan", "core"))
+            except ValueError:
+                flash("Seleccioná un plan válido para el negocio.", "error")
+                return redirect(url_for("core.crear_usuario"))
+
+        nuevo = Usuario(
+            username=username,
+            rol=rol,
+            tenant_id=tenant_id if rol in ("cajero", "administrador") else None,
+            plan=plan,
+        )
+        nuevo.set_password(password)
+        db.session.add(nuevo)
+        db.session.commit()
+        flash(f"Usuario {username} creado correctamente.", "success")
+        return redirect(url_for("core.usuarios"))
+
+    return render_template(
+        "crear_usuario.html",
+        config=current_app.config,
+        user=current_user,
+        plan_actual=plan,
+        tenant_id=tenant_id,
+        **cupos,
+    )
+
+
+@core_bp.route("/clientes/configurar/<int:usuario_id>", methods=["GET", "POST"])
+@login_required
+@rol_requerido("admin")
+def configurar_cliente(usuario_id):
+    usuario = db.session.get(Usuario, usuario_id)
+    if usuario is None:
+        abort(404)
+    if usuario.rol != "cliente":
+        flash("Solo se puede configurar usuarios con rol cliente.", "error")
+        return redirect(url_for("core.usuarios"))
+
+    config_cliente = db.session.get(ConfiguracionCliente, usuario_id)
+    if config_cliente is None:
+        config_cliente = ConfiguracionCliente(id=usuario_id)
+        db.session.add(config_cliente)
+        db.session.commit()
+
+    if request.method == "POST":
+        color_primario = request.form.get("color_primario", "").strip()
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color_primario):
+            flash("Seleccioná un color válido para la aplicación.", "error")
+            return redirect(url_for("core.configurar_cliente", usuario_id=usuario_id))
+        config_cliente.nombre_app = request.form.get("nombre_app", "")
+        config_cliente.logo = request.form.get("logo") or "Logo_gufi.png"
+        config_cliente.color_primario = color_primario
+        db.session.commit()
+        flash(f"Configuración de {usuario.username} actualizada.", "success")
+        return redirect(url_for("core.usuarios"))
+
+    return render_template(
+        "configurar_cliente.html",
+        config=current_app.config,
+        user=current_user,
+        cliente=usuario,
+        config_cliente=config_cliente,
+    )
+
+
+@core_bp.route("/clientes")
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def clientes():
+    db_sess = get_db_session()
+    try:
+        lista = db_sess.query(Cliente).all()
+    finally:
+        db_sess.close()
+    return render_template(
+        "clientes.html", config=current_app.config, user=current_user, clientes=lista
+    )
+
+
+@core_bp.route("/clientes/crear", methods=["GET", "POST"])
+@login_required
+@rol_requerido("admin", "cliente")
+def crear_cliente():
+    if request.method == "POST":
+        nombre = request.form.get("nombre", "").strip()
+        apellido = request.form.get("apellido", "").strip()
+        cuit = request.form.get("cuit", "").strip()
+        direccion = request.form.get("direccion", "").strip()
+        empresa = request.form.get("empresa", "").strip()
+
+        db_sess = get_db_session()
+        try:
+            if db_sess.query(Cliente).filter_by(cuit=cuit).first():
+                flash("Ya existe un cliente con ese CUIT/CUIL.", "error")
+                return redirect(url_for("core.crear_cliente"))
+            nuevo = Cliente(
+                nombre=nombre,
+                apellido=apellido,
+                cuit=cuit,
+                direccion=direccion,
+                empresa=empresa,
+            )
+            db_sess.add(nuevo)
+            db_sess.commit()
+        finally:
+            db_sess.close()
+        flash(f"Cliente {nombre} {apellido} creado correctamente.", "success")
+        return redirect(url_for("core.clientes"))
+
+    return render_template(
+        "crear_cliente.html", config=current_app.config, user=current_user
+    )
+
+
+@core_bp.route("/clientes/<int:cliente_id>")
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def dashboard_cliente(cliente_id):
+    db_sess = get_db_session()
+    try:
+        cliente = db_sess.get(Cliente, cliente_id)
+        if cliente is None:
+            return redirect(url_for("core.clientes"))
+        consulta_movimientos = db_sess.query(Movimiento).filter_by(
+            cliente_id=cliente_id
+        )
+        if current_user.rol != "admin":
+            consulta_movimientos = _excluir_ventas_pos_de_admin(
+                db_sess, consulta_movimientos
+            )
+        movimientos = consulta_movimientos.order_by(Movimiento.fecha.desc()).all()
+        total_ventas = sum(m.monto for m in movimientos if m.tipo == "venta")
+        total_devoluciones = sum(m.monto for m in movimientos if m.tipo == "devolucion")
+        total_pagos = sum(m.monto for m in movimientos if m.tipo == "pago")
+        return render_template(
+            "dashboard_cliente.html",
+            config=current_app.config,
+            user=current_user,
+            cliente=cliente,
+            movimientos=movimientos,
+            total_ventas=total_ventas,
+            total_devoluciones=total_devoluciones,
+            total_pagos=total_pagos,
+        )
+    finally:
+        db_sess.close()
+
+
+def _excluir_ventas_pos_de_admin(db_sess, consulta_movimientos):
+    admin_ids = [
+        usuario_id
+        for (usuario_id,) in db.session.query(Usuario.id).filter_by(rol="admin").all()
+    ]
+    if not admin_ids:
+        return consulta_movimientos
+
+    admin_venta_ids = [
+        venta_id
+        for (venta_id,) in db_sess.query(VentaPOS.id)
+        .filter(VentaPOS.cajero_id.in_(admin_ids))
+        .all()
+    ]
+    if not admin_venta_ids:
+        return consulta_movimientos
+
+    patrones = [
+        Movimiento.descripcion.like(f"Venta POS #{venta_id}:%")
+        for venta_id in admin_venta_ids
+    ]
+    movimientos_admin_ids = [
+        movimiento_id
+        for (movimiento_id,) in db_sess.query(Movimiento.id)
+        .filter(or_(*patrones))
+        .all()
+    ]
+    if movimientos_admin_ids:
+        return consulta_movimientos.filter(Movimiento.id.notin_(movimientos_admin_ids))
+    return consulta_movimientos
+
+
+IVA_POS_PORCENTAJE = Decimal("21")
+CENTAVOS = Decimal("0.01")
+
+
+def _pos_tiene_tenant_activo():
+    if get_plan_actual() != "inventario":
+        flash("El Punto de venta con cajas requiere el plan Inventario.", "error")
+        return False
+    if get_tenant_id() is not None:
+        return True
+    flash("Seleccioná un negocio para operar el punto de venta.", "error")
+    return False
+
+
+def _parsear_dinero(valor):
+    try:
+        monto = Decimal((valor or "0").replace(",", "."))
+        if not monto.is_finite() or monto < 0:
+            raise ValueError("El monto debe ser un número no negativo.")
+        return monto.quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+    except InvalidOperation as error:
+        raise ValueError("Ingresá un monto válido.") from error
+
+
+def _efectivo_esperado(db_sess, caja):
+    efectivo_ventas = (
+        db_sess.query(func.coalesce(func.sum(PagoVentaPOS.monto), 0.0))
+        .join(VentaPOS, VentaPOS.id == PagoVentaPOS.venta_id)
+        .filter(
+            VentaPOS.caja_id == caja.id,
+            PagoVentaPOS.medio == "efectivo",
+        )
+        .scalar()
+    )
+    return (
+        Decimal(str(caja.monto_inicial)) + Decimal(str(efectivo_ventas or 0))
+    ).quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+
+
+def _ids_cajeros_tenant(tenant_id):
+    return [
+        cajero_id
+        for (cajero_id,) in db.session.query(Usuario.id)
+        .filter_by(rol="cajero", tenant_id=tenant_id)
+        .all()
+    ]
+
+
+def _usuarios_caja_disponibles(tenant_id):
+    propietario = db.session.get(Usuario, tenant_id)
+    usuarios = (
+        [propietario]
+        if propietario and propietario.rol == "cliente" and propietario.activo
+        else []
+    )
+    usuarios.extend(
+        Usuario.query.filter_by(rol="cajero", tenant_id=tenant_id, activo=True)
+        .order_by(Usuario.username)
+        .all()
+    )
+    if current_user.rol == "cajero":
+        return [current_user] if current_user.activo else []
+    return usuarios
+
+
+def _usuario_puede_operar_caja(caja):
+    if current_user.rol == "admin":
+        return True
+    if current_user.rol == "cajero":
+        return caja.cajero_id == current_user.id
+    if current_user.rol == "cliente":
+        ids_permitidos = [current_user.id, *_ids_cajeros_tenant(current_user.id)]
+        return caja.cajero_id in ids_permitidos
+    return False
+
+
+def _activar_caja(caja, tenant_id):
+    session["caja_activa_id"] = caja.id
+    session["caja_activa_tenant_id"] = tenant_id
+
+
+def _caja_activa(db_sess):
+    tenant_id = get_tenant_id()
+    if session.get("caja_activa_tenant_id") != tenant_id:
+        session.pop("caja_activa_id", None)
+        session.pop("caja_activa_tenant_id", None)
+        return None
+
+    caja_id = session.get("caja_activa_id")
+    caja = db_sess.get(Caja, caja_id) if caja_id else None
+    if (
+        caja is None
+        or caja.cerrada_en is not None
+        or not _usuario_puede_operar_caja(caja)
+    ):
+        session.pop("caja_activa_id", None)
+        session.pop("caja_activa_tenant_id", None)
+        return None
+    return caja
+
+
+def _caja_operativa(db_sess):
+    caja = _caja_activa(db_sess)
+    if caja is not None or current_user.rol == "admin":
+        return caja
+
+    caja = (
+        db_sess.query(Caja)
+        .filter_by(cajero_id=current_user.id, cerrada_en=None)
+        .first()
+    )
+    if caja is not None:
+        _activar_caja(caja, get_tenant_id())
+    return caja
+
+
+@core_bp.route("/cajas")
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def cajas():
+    if not _pos_tiene_tenant_activo():
+        return redirect(url_for("core.panel"))
+
+    db_sess = get_db_session()
+    try:
+        consulta = db_sess.query(Caja)
+        if current_user.rol == "cajero":
+            consulta = consulta.filter_by(cajero_id=current_user.id)
+        elif current_user.rol == "cliente":
+            consulta = consulta.filter(
+                Caja.cajero_id.in_(
+                    [current_user.id, *_ids_cajeros_tenant(current_user.id)]
+                )
+            )
+        abiertas = consulta.filter(Caja.cerrada_en.is_(None)).order_by(
+            Caja.abierta_en.desc()
+        )
+        cerradas = (
+            consulta.filter(Caja.cerrada_en.is_not(None))
+            .order_by(Caja.cerrada_en.desc())
+            .limit(20)
+            .all()
+        )
+        cajas_abiertas = abiertas.all()
+        caja_propia = next(
+            (caja for caja in cajas_abiertas if caja.cajero_id == current_user.id),
+            None,
+        )
+        efectivo_propio = (
+            _efectivo_esperado(db_sess, caja_propia) if caja_propia else None
+        )
+        caja_activa = _caja_operativa(db_sess)
+        efectivo_activo = (
+            _efectivo_esperado(db_sess, caja_activa) if caja_activa else None
+        )
+        registros = [
+            {
+                "caja": caja,
+                "efectivo_esperado": _efectivo_esperado(db_sess, caja),
+            }
+            for caja in cajas_abiertas + cerradas
+        ]
+    finally:
+        db_sess.close()
+
+    return render_template(
+        "cajas.html",
+        config=current_app.config,
+        user=current_user,
+        usuarios_caja=_usuarios_caja_disponibles(get_tenant_id()),
+        caja_propia=caja_propia,
+        efectivo_propio=efectivo_propio,
+        caja_activa=caja_activa,
+        efectivo_activo=efectivo_activo,
+        cajas=registros,
+    )
+
+
+@core_bp.route("/cajas/abrir", methods=["POST"])
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def abrir_caja():
+    if not _pos_tiene_tenant_activo():
+        return redirect(url_for("core.panel"))
+    try:
+        cajero_id = int(request.form.get("cajero_id", ""))
+    except ValueError:
+        flash("Seleccioná un cajero válido.", "error")
+        return redirect(url_for("core.cajas"))
+
+    cajero_password = request.form.get("cajero_password", "")
+    cajero = db.session.get(Usuario, cajero_id)
+    tenant_id = get_tenant_id()
+    cajero_del_tenant = bool(
+        cajero
+        and (
+            (cajero.rol == "cliente" and cajero.id == tenant_id)
+            or (cajero.rol == "cajero" and cajero.tenant_id == tenant_id)
+        )
+    )
+    if (
+        not cajero_del_tenant
+        or not cajero.activo
+        or not cajero.check_password(cajero_password)
+    ):
+        flash("Cajero o contraseña incorrectos para este negocio.", "error")
+        return redirect(url_for("core.cajas"))
+    if current_user.rol == "cajero" and cajero.id != current_user.id:
+        abort(403)
+
+    try:
+        monto_inicial = _parsear_dinero(request.form.get("monto_inicial"))
+    except ValueError:
+        flash("Ingresá un cambio inicial válido en pesos.", "error")
+        return redirect(url_for("core.cajas"))
+
+    db_sess = get_db_session()
+    try:
+        caja_abierta = (
+            db_sess.query(Caja).filter_by(cajero_id=cajero.id, cerrada_en=None).first()
+        )
+        if caja_abierta is not None:
+            flash("Ese cajero ya tiene una caja abierta.", "error")
+            return redirect(url_for("core.cajas"))
+
+        caja = Caja(
+            cajero_id=cajero.id,
+            cajero_username=cajero.username,
+            monto_inicial=float(monto_inicial),
+        )
+        db_sess.add(caja)
+        try:
+            db_sess.commit()
+        except IntegrityError:
+            db_sess.rollback()
+            flash("Ese cajero ya tiene una caja abierta.", "error")
+            return redirect(url_for("core.cajas"))
+        _activar_caja(caja, tenant_id)
+    finally:
+        db_sess.close()
+
+    flash("Caja abierta. Ya podés iniciar el punto de venta.", "success")
+    return redirect(url_for("core.punto_de_venta"))
+
+
+@core_bp.route("/cajas/<int:caja_id>/cerrar", methods=["POST"])
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def cerrar_caja(caja_id):
+    if not _pos_tiene_tenant_activo():
+        return redirect(url_for("core.panel"))
+    try:
+        efectivo_contado = _parsear_dinero(request.form.get("efectivo_contado"))
+    except ValueError:
+        flash("Ingresá el efectivo contado para cerrar la caja.", "error")
+        return redirect(url_for("core.cajas"))
+
+    db_sess = get_db_session()
+    try:
+        caja = db_sess.get(Caja, caja_id)
+        if caja is None:
+            abort(404)
+        if not _usuario_puede_operar_caja(caja):
+            abort(403)
+        if caja.cerrada_en is not None:
+            flash("Esa caja ya está cerrada.", "error")
+            return redirect(url_for("core.cajas"))
+
+        esperado = _efectivo_esperado(db_sess, caja)
+        caja.efectivo_contado = float(efectivo_contado)
+        caja.diferencia = float(efectivo_contado - esperado)
+        caja.cerrada_en = utcnow_naive()
+        caja.cerrada_por_id = current_user.id
+        caja.cerrada_por_username = current_user.username
+        db_sess.commit()
+        if session.get("caja_activa_id") == caja.id:
+            session.pop("caja_activa_id", None)
+            session.pop("caja_activa_tenant_id", None)
+        diferencia = Decimal(str(caja.diferencia)).quantize(
+            CENTAVOS, rounding=ROUND_HALF_UP
+        )
+    finally:
+        db_sess.close()
+
+    flash(
+        f"Caja cerrada. Diferencia de efectivo: "
+        f"{formatear_pesos_argentinos(diferencia)}.",
+        "success",
+    )
+    return redirect(url_for("core.cajas"))
+
+
+@core_bp.route("/cajas/<int:caja_id>/seleccionar", methods=["POST"])
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def seleccionar_caja(caja_id):
+    if not _pos_tiene_tenant_activo():
+        return redirect(url_for("core.panel"))
+
+    db_sess = get_db_session()
+    try:
+        caja = db_sess.get(Caja, caja_id)
+        if caja is None:
+            abort(404)
+        if caja.cerrada_en is not None:
+            flash("Solo se puede seleccionar una caja abierta.", "error")
+            return redirect(url_for("core.cajas"))
+        if not _usuario_puede_operar_caja(caja):
+            abort(403)
+        _activar_caja(caja, get_tenant_id())
+    finally:
+        db_sess.close()
+
+    return redirect(url_for("core.punto_de_venta"))
+
+
+def _datos_estadisticas_globales_admin():
+    clientes_activos = (
+        Usuario.query.filter_by(rol="cliente", activo=True)
+        .order_by(Usuario.username)
+        .all()
+    )
+    cajeros = []
+    totales_negocio = {}
+
+    for negocio in clientes_activos:
+        plan_negocio = normalizar_plan(negocio.plan)
+        cajeros_negocio = (
+            Usuario.query.filter_by(rol="cajero", tenant_id=negocio.id)
+            .order_by(Usuario.username)
+            .all()
+            if plan_negocio == "inventario"
+            else []
+        )
+        for cajero in cajeros_negocio:
+            cajeros.append(
+                {
+                    "id": cajero.id,
+                    "nombre": cajero.username,
+                    "negocio": negocio.username,
+                    "tenant_id": negocio.id,
+                    "ventas": 0.0,
+                    "cantidad_ventas": 0,
+                    "unidades": 0,
+                    "diferencia_abs": 0.0,
+                    "diferencia_neta": 0.0,
+                    "cajas_cerradas": 0,
+                }
+            )
+        totales_negocio[negocio.id] = {
+            "id": negocio.id,
+            "nombre": negocio.username,
+            "plan": plan_negocio,
+            "cajeros": len(cajeros_negocio),
+            "clientes_registrados": 0,
+            "ventas": 0.0,
+            "cantidad_ventas": 0,
+            "unidades": 0,
+            "diferencia_abs": 0.0,
+            "diferencia_neta": 0.0,
+            "devoluciones": 0.0,
+            "pagos": 0.0,
+        }
+
+        engine = create_engine(f"sqlite:///{get_cliente_db_path(negocio.id)}")
+        try:
+            db.metadata.create_all(engine)
+            session_factory = sessionmaker(bind=engine)
+            db_sess = session_factory()
+            try:
+                totales = totales_negocio[negocio.id]
+                resumen_basico = _resumen_core_tenant(db_sess)
+                totales["clientes_registrados"] = resumen_basico["clientes"]
+                if plan_negocio == "core":
+                    totales["ventas"] = resumen_basico["ventas"]
+                    totales["cantidad_ventas"] = resumen_basico["cantidad_ventas"]
+                    totales["devoluciones"] = resumen_basico["devoluciones"]
+                    totales["pagos"] = resumen_basico["pagos"]
+                    continue
+
+                cajero_ids = [cajero.id for cajero in cajeros_negocio]
+                if not cajero_ids:
+                    continue
+                por_id = {cajero["id"]: cajero for cajero in cajeros}
+                ventas = (
+                    db_sess.query(
+                        VentaPOS.cajero_id,
+                        func.sum(VentaPOS.total),
+                        func.count(VentaPOS.id),
+                    )
+                    .filter(VentaPOS.cajero_id.in_(cajero_ids))
+                    .group_by(VentaPOS.cajero_id)
+                    .all()
+                )
+                for cajero_id, total, cantidad in ventas:
+                    por_id[cajero_id]["ventas"] = float(total or 0)
+                    por_id[cajero_id]["cantidad_ventas"] = int(cantidad or 0)
+
+                unidades = (
+                    db_sess.query(
+                        VentaPOS.cajero_id,
+                        func.sum(ItemVentaPOS.cantidad),
+                    )
+                    .join(ItemVentaPOS, ItemVentaPOS.venta_id == VentaPOS.id)
+                    .filter(VentaPOS.cajero_id.in_(cajero_ids))
+                    .group_by(VentaPOS.cajero_id)
+                    .all()
+                )
+                for cajero_id, total_unidades in unidades:
+                    por_id[cajero_id]["unidades"] = int(total_unidades or 0)
+
+                diferencias = (
+                    db_sess.query(
+                        Caja.cajero_id,
+                        func.sum(func.abs(Caja.diferencia)),
+                        func.sum(Caja.diferencia),
+                        func.count(Caja.id),
+                    )
+                    .filter(
+                        Caja.cajero_id.in_(cajero_ids),
+                        Caja.cerrada_en.is_not(None),
+                        Caja.diferencia.is_not(None),
+                    )
+                    .group_by(Caja.cajero_id)
+                    .all()
+                )
+                for cajero_id, diferencia_abs, diferencia_neta, cierres in diferencias:
+                    por_id[cajero_id]["diferencia_abs"] = float(diferencia_abs or 0)
+                    por_id[cajero_id]["diferencia_neta"] = float(diferencia_neta or 0)
+                    por_id[cajero_id]["cajas_cerradas"] = int(cierres or 0)
+            finally:
+                db_sess.close()
+        finally:
+            engine.dispose()
+
+        for cajero in cajeros:
+            if cajero["tenant_id"] != negocio.id:
+                continue
+            totales = totales_negocio[negocio.id]
+            totales["ventas"] += cajero["ventas"]
+            totales["cantidad_ventas"] += cajero["cantidad_ventas"]
+            totales["unidades"] += cajero["unidades"]
+            totales["diferencia_abs"] += cajero["diferencia_abs"]
+            totales["diferencia_neta"] += cajero["diferencia_neta"]
+
+    ranking_ventas = sorted(
+        (cajero for cajero in cajeros if cajero["cantidad_ventas"] > 0),
+        key=lambda cajero: (-cajero["ventas"], cajero["nombre"].casefold()),
+    )
+    ranking_unidades = sorted(
+        (cajero for cajero in cajeros if cajero["unidades"] > 0),
+        key=lambda cajero: (-cajero["unidades"], cajero["nombre"].casefold()),
+    )
+    ranking_diferencias = sorted(
+        (cajero for cajero in cajeros if cajero["cajas_cerradas"] > 0),
+        key=lambda cajero: (
+            cajero["diferencia_abs"],
+            -cajero["cantidad_ventas"],
+            cajero["nombre"].casefold(),
+        ),
+    )
+
+    return {
+        "clientes": list(totales_negocio.values()),
+        "cajeros": sorted(
+            cajeros,
+            key=lambda cajero: (
+                -cajero["ventas"],
+                cajero["negocio"].casefold(),
+                cajero["nombre"].casefold(),
+            ),
+        ),
+        "ranking_ventas": ranking_ventas,
+        "ranking_unidades": ranking_unidades,
+        "ranking_diferencias": ranking_diferencias,
+        "total_ventas": sum(negocio["ventas"] for negocio in totales_negocio.values()),
+        "total_unidades": sum(
+            negocio["unidades"] for negocio in totales_negocio.values()
+        ),
+        "total_diferencias": sum(
+            negocio["diferencia_abs"] for negocio in totales_negocio.values()
+        ),
+    }
+
+
+def _estadisticas_globales_admin():
+    datos = _datos_estadisticas_globales_admin()
+    return render_template(
+        "estadisticas_globales.html",
+        config=current_app.config,
+        **datos,
+    )
+
+
+@core_bp.route("/estadisticas")
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def estadisticas_cajeros():
+    if current_user.rol == "admin" and (
+        request.args.get("general") == "1" or get_tenant_id() is None
+    ):
+        return _estadisticas_globales_admin()
+    if get_plan_actual() != "inventario":
+        flash("Las estadísticas de caja requieren el plan Inventario.", "error")
+        return redirect(url_for("core.panel"))
+    if not _pos_tiene_tenant_activo():
+        return redirect(url_for("core.panel"))
+
+    tenant_id = get_tenant_id()
+    propietario = db.session.get(Usuario, tenant_id)
+    cajeros = Usuario.query.filter_by(rol="cajero", tenant_id=tenant_id).all()
+    operadores = ([propietario] if propietario else []) + cajeros
+    operador_ids = {usuario.id for usuario in operadores}
+
+    db_sess = get_db_session()
+    try:
+        if current_user.rol == "admin":
+            operador_ids.update(
+                cajero_id
+                for (cajero_id,) in db_sess.query(Caja.cajero_id).distinct().all()
+            )
+            operador_ids.update(
+                cajero_id
+                for (cajero_id,) in db_sess.query(VentaPOS.cajero_id).distinct().all()
+            )
+            usuarios_adicionales = Usuario.query.filter(
+                Usuario.id.in_(operador_ids)
+            ).all()
+            usuarios_por_id = {usuario.id: usuario for usuario in operadores}
+            usuarios_por_id.update(
+                {usuario.id: usuario for usuario in usuarios_adicionales}
+            )
+            operadores = list(usuarios_por_id.values())
+        elif current_user.rol == "cajero":
+            operadores = [current_user]
+            operador_ids = {current_user.id}
+        else:
+            operador_ids = {
+                current_user.id,
+                *(usuario.id for usuario in cajeros),
+            }
+
+        usuarios_por_id = {usuario.id: usuario for usuario in operadores}
+        ids = sorted(operador_ids)
+        ventas_por_usuario = {}
+        unidades_por_usuario = {}
+        diferencias_por_usuario = {}
+        if ids:
+            ventas_por_usuario = {
+                cajero_id: (float(total or 0), int(cantidad or 0))
+                for cajero_id, total, cantidad in db_sess.query(
+                    VentaPOS.cajero_id,
+                    func.sum(VentaPOS.total),
+                    func.count(VentaPOS.id),
+                )
+                .filter(VentaPOS.cajero_id.in_(ids))
+                .group_by(VentaPOS.cajero_id)
+                .all()
+            }
+            unidades_por_usuario = {
+                cajero_id: int(unidades or 0)
+                for cajero_id, unidades in db_sess.query(
+                    VentaPOS.cajero_id,
+                    func.sum(ItemVentaPOS.cantidad),
+                )
+                .join(ItemVentaPOS, ItemVentaPOS.venta_id == VentaPOS.id)
+                .filter(VentaPOS.cajero_id.in_(ids))
+                .group_by(VentaPOS.cajero_id)
+                .all()
+            }
+            diferencias_por_usuario = {
+                cajero_id: (
+                    float(diferencia_abs or 0),
+                    float(diferencia_neta or 0),
+                    int(cantidad or 0),
+                )
+                for cajero_id, diferencia_abs, diferencia_neta, cantidad in db_sess.query(
+                    Caja.cajero_id,
+                    func.sum(func.abs(Caja.diferencia)),
+                    func.sum(Caja.diferencia),
+                    func.count(Caja.id),
+                )
+                .filter(
+                    Caja.cajero_id.in_(ids),
+                    Caja.cerrada_en.is_not(None),
+                    Caja.diferencia.is_not(None),
+                )
+                .group_by(Caja.cajero_id)
+                .all()
+            }
+
+        estadisticas = []
+        for usuario_id in ids:
+            usuario = usuarios_por_id.get(usuario_id)
+            total_ventas, cantidad_ventas = ventas_por_usuario.get(usuario_id, (0.0, 0))
+            diferencia_abs, diferencia_neta, cajas_cerradas = (
+                diferencias_por_usuario.get(usuario_id, (0.0, 0.0, 0))
+            )
+            estadisticas.append(
+                {
+                    "id": usuario_id,
+                    "nombre": usuario.username if usuario else f"Cajero #{usuario_id}",
+                    "rol": usuario.rol if usuario else "inactivo",
+                    "ventas": total_ventas,
+                    "cantidad_ventas": cantidad_ventas,
+                    "unidades": unidades_por_usuario.get(usuario_id, 0),
+                    "diferencia_abs": diferencia_abs,
+                    "diferencia_neta": diferencia_neta,
+                    "cajas_cerradas": cajas_cerradas,
+                }
+            )
+
+        operadores_disponibles = sorted(
+            estadisticas, key=lambda operador: operador["nombre"].casefold()
+        )
+        selected_id = request.args.get("cajero_id", type=int)
+        selected = next(
+            (
+                operador
+                for operador in operadores_disponibles
+                if operador["id"] == selected_id
+            ),
+            None,
+        )
+        if selected is None and operadores_disponibles:
+            selected = next(
+                (
+                    operador
+                    for operador in operadores_disponibles
+                    if operador["id"] == current_user.id
+                ),
+                operadores_disponibles[0],
+            )
+        selected_id = selected["id"] if selected else None
+
+        zona_argentina = timezone(timedelta(hours=-3))
+        hoy = datetime.now(timezone.utc).astimezone(zona_argentina).date()
+        primer_dia = hoy - timedelta(days=29)
+        desde_utc = (
+            datetime.combine(primer_dia, datetime.min.time(), zona_argentina)
+            .astimezone(timezone.utc)
+            .replace(tzinfo=None)
+        )
+        dias = {
+            (primer_dia + timedelta(days=offset)).isoformat(): {
+                "ventas": 0.0,
+                "unidades": 0,
+                "diferencia_abs": 0.0,
+                "diferencia_neta": 0.0,
+            }
+            for offset in range(30)
+        }
+        if selected_id is not None:
+            fecha_venta = func.date(VentaPOS.creada_en, "+3 hours")
+            for dia, total in (
+                db_sess.query(fecha_venta, func.sum(VentaPOS.total))
+                .filter(
+                    VentaPOS.cajero_id == selected_id,
+                    VentaPOS.creada_en >= desde_utc,
+                )
+                .group_by(fecha_venta)
+                .all()
+            ):
+                if dia in dias:
+                    dias[dia]["ventas"] = float(total or 0)
+
+            for dia, unidades in (
+                db_sess.query(fecha_venta, func.sum(ItemVentaPOS.cantidad))
+                .join(ItemVentaPOS, ItemVentaPOS.venta_id == VentaPOS.id)
+                .filter(
+                    VentaPOS.cajero_id == selected_id,
+                    VentaPOS.creada_en >= desde_utc,
+                )
+                .group_by(fecha_venta)
+                .all()
+            ):
+                if dia in dias:
+                    dias[dia]["unidades"] = int(unidades or 0)
+
+            fecha_cierre = func.date(Caja.cerrada_en, "+3 hours")
+            for dia, diferencia_abs, diferencia_neta in (
+                db_sess.query(
+                    fecha_cierre,
+                    func.sum(func.abs(Caja.diferencia)),
+                    func.sum(Caja.diferencia),
+                )
+                .filter(
+                    Caja.cajero_id == selected_id,
+                    Caja.cerrada_en >= desde_utc,
+                )
+                .group_by(fecha_cierre)
+                .all()
+            ):
+                if dia in dias:
+                    dias[dia]["diferencia_abs"] = float(diferencia_abs or 0)
+                    dias[dia]["diferencia_neta"] = float(diferencia_neta or 0)
+
+        ranking_cajeros = sorted(
+            (operador for operador in estadisticas if operador["rol"] == "cajero"),
+            key=lambda operador: (
+                -operador["ventas"],
+                operador["nombre"].casefold(),
+            ),
+        )
+        ranking_ventas = sorted(
+            [
+                operador
+                for operador in ranking_cajeros
+                if operador["cantidad_ventas"] > 0
+            ],
+            key=lambda operador: (-operador["ventas"], operador["nombre"].casefold()),
+        )
+        ranking_unidades = sorted(
+            [operador for operador in ranking_cajeros if operador["unidades"] > 0],
+            key=lambda operador: (-operador["unidades"], operador["nombre"].casefold()),
+        )
+        ranking_diferencias = sorted(
+            [
+                operador
+                for operador in ranking_cajeros
+                if operador["cajas_cerradas"] > 0
+            ],
+            key=lambda operador: (
+                operador["diferencia_abs"],
+                -operador["cantidad_ventas"],
+                operador["nombre"].casefold(),
+            ),
+        )
+    finally:
+        db_sess.close()
+
+    return render_template(
+        "estadisticas_cajeros.html",
+        config=current_app.config,
+        user=current_user,
+        estadisticas=estadisticas,
+        ranking_cajeros=ranking_cajeros,
+        operadores=operadores_disponibles,
+        seleccionado=selected,
+        dias=list(dias.items()),
+        ranking_ventas=ranking_ventas,
+        ranking_unidades=ranking_unidades,
+        ranking_diferencias=ranking_diferencias,
+        puede_ver_ranking=current_user.rol == "admin",
+    )
+
+
+@core_bp.route("/punto-de-venta")
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def punto_de_venta():
+    if not _pos_tiene_tenant_activo():
+        return redirect(url_for("core.panel"))
+
+    db_sess = get_db_session()
+    try:
+        caja = _caja_operativa(db_sess)
+        if caja is None:
+            flash("Abrí o seleccioná una caja antes de iniciar una venta.", "error")
+            return redirect(url_for("core.cajas"))
+
+        clientes_lista = db_sess.query(Cliente).order_by(Cliente.nombre).all()
+        almacenes_lista = db_sess.query(Almacen).order_by(Almacen.nombre).all()
+        productos_en_almacen = (
+            db_sess.query(ProductoAlmacen)
+            .join(Producto)
+            .options(
+                joinedload(ProductoAlmacen.producto),
+                joinedload(ProductoAlmacen.almacen),
+            )
+            .filter(Producto.activo.is_(True), ProductoAlmacen.cantidad > 0)
+            .order_by(Producto.nombre, ProductoAlmacen.almacen_id)
+            .all()
+        )
+        efectivo_esperado = _efectivo_esperado(db_sess, caja)
+    finally:
+        db_sess.close()
+
+    return render_template(
+        "punto_de_venta.html",
+        config=current_app.config,
+        user=current_user,
+        caja=caja,
+        efectivo_esperado=efectivo_esperado,
+        clientes=clientes_lista,
+        almacenes=almacenes_lista,
+        productos_en_almacen=productos_en_almacen,
+    )
+
+
+@core_bp.route("/punto-de-venta/registrar", methods=["POST"])
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def registrar_venta_pos():
+    if not _pos_tiene_tenant_activo():
+        return redirect(url_for("core.panel"))
+
+    try:
+        cliente_id = int(request.form.get("cliente_id", ""))
+        items_form = json.loads(request.form.get("items_json", ""))
+    except (ValueError, json.JSONDecodeError, TypeError):
+        flash("Seleccioná un cliente y agregá productos válidos.", "error")
+        return redirect(url_for("core.punto_de_venta"))
+
+    if not isinstance(items_form, list) or not items_form or len(items_form) > 100:
+        flash("Agregá entre 1 y 100 productos a la venta.", "error")
+        return redirect(url_for("core.punto_de_venta"))
+
+    cantidades = {}
+    try:
+        for item in items_form:
+            if not isinstance(item, dict):
+                raise ValueError
+            producto_id = item.get("producto_id")
+            almacen_id = item.get("almacen_id")
+            cantidad = item.get("cantidad")
+            if any(
+                not isinstance(value, int) or isinstance(value, bool) or value < 1
+                for value in (producto_id, almacen_id, cantidad)
+            ):
+                raise ValueError
+            clave = (almacen_id, producto_id)
+            cantidades[clave] = cantidades.get(clave, 0) + cantidad
+            if cantidades[clave] > 10000:
+                raise ValueError
+    except ValueError:
+        flash("Revisá los productos y cantidades de la venta.", "error")
+        return redirect(url_for("core.punto_de_venta"))
+
+    try:
+        debito = _parsear_dinero(request.form.get("debito"))
+        efectivo_entregado = _parsear_dinero(request.form.get("efectivo_entregado"))
+    except ValueError:
+        flash("Ingresá importes válidos para efectivo y débito.", "error")
+        return redirect(url_for("core.punto_de_venta"))
+
+    db_sess = get_db_session()
+    try:
+        caja = _caja_operativa(db_sess)
+        if caja is None:
+            flash("Seleccioná una caja abierta antes de registrar la venta.", "error")
+            return redirect(url_for("core.cajas"))
+        if db_sess.get(Cliente, cliente_id) is None:
+            flash("Seleccioná un cliente válido.", "error")
+            return redirect(url_for("core.punto_de_venta"))
+
+        lineas = []
+        subtotal = Decimal("0.00")
+        for (almacen_id, producto_id), cantidad in cantidades.items():
+            asignacion = (
+                db_sess.query(ProductoAlmacen)
+                .join(Producto)
+                .options(
+                    joinedload(ProductoAlmacen.producto),
+                    joinedload(ProductoAlmacen.almacen),
+                )
+                .filter(
+                    ProductoAlmacen.almacen_id == almacen_id,
+                    ProductoAlmacen.producto_id == producto_id,
+                    Producto.activo.is_(True),
+                )
+                .first()
+            )
+            if asignacion is None:
+                flash("Un producto ya no está disponible en el almacén.", "error")
+                return redirect(url_for("core.punto_de_venta"))
+            if asignacion.cantidad < cantidad:
+                flash(
+                    f"Stock insuficiente para {asignacion.producto.nombre} "
+                    f"en {asignacion.almacen.nombre}.",
+                    "error",
+                )
+                return redirect(url_for("core.punto_de_venta"))
+            precio = Decimal(str(asignacion.producto.precio)).quantize(
+                CENTAVOS, rounding=ROUND_HALF_UP
+            )
+            if precio < 0:
+                flash("El precio de un producto no es válido.", "error")
+                return redirect(url_for("core.punto_de_venta"))
+            subtotal_linea = (precio * cantidad).quantize(
+                CENTAVOS, rounding=ROUND_HALF_UP
+            )
+            subtotal += subtotal_linea
+            lineas.append(
+                {
+                    "asignacion": asignacion,
+                    "producto_id": producto_id,
+                    "almacen_id": almacen_id,
+                    "cantidad": cantidad,
+                    "precio": precio,
+                    "subtotal": subtotal_linea,
+                }
+            )
+
+        iva = (subtotal * IVA_POS_PORCENTAJE / Decimal("100")).quantize(
+            CENTAVOS, rounding=ROUND_HALF_UP
+        )
+        total = subtotal + iva
+        if debito > total:
+            flash("El importe de débito no puede superar el total.", "error")
+            return redirect(url_for("core.punto_de_venta"))
+        efectivo_aplicado = total - debito
+        if efectivo_entregado < efectivo_aplicado:
+            flash(
+                "El efectivo recibido más el débito debe cubrir el total.",
+                "error",
+            )
+            return redirect(url_for("core.punto_de_venta"))
+        cambio = efectivo_entregado - efectivo_aplicado
+
+        for linea in lineas:
+            stock_actualizado = (
+                db_sess.query(ProductoAlmacen)
+                .filter(
+                    ProductoAlmacen.almacen_id == linea["almacen_id"],
+                    ProductoAlmacen.producto_id == linea["producto_id"],
+                    ProductoAlmacen.cantidad >= linea["cantidad"],
+                )
+                .update(
+                    {
+                        ProductoAlmacen.cantidad: (
+                            ProductoAlmacen.cantidad - linea["cantidad"]
+                        )
+                    },
+                    synchronize_session=False,
+                )
+            )
+            if stock_actualizado != 1:
+                db_sess.rollback()
+                flash(
+                    "El stock cambió durante la venta. Actualizá e intentá de nuevo.",
+                    "error",
+                )
+                return redirect(url_for("core.punto_de_venta"))
+
+        venta = VentaPOS(
+            caja_id=caja.id,
+            cliente_id=cliente_id,
+            cajero_id=caja.cajero_id,
+            cajero_username=caja.cajero_username,
+            subtotal=float(subtotal),
+            iva_porcentaje=float(IVA_POS_PORCENTAJE),
+            iva=float(iva),
+            total=float(total),
+            efectivo_entregado=float(efectivo_entregado),
+            cambio=float(cambio),
+        )
+        db_sess.add(venta)
+        db_sess.flush()
+
+        for linea in lineas:
+            asignacion = linea["asignacion"]
+            db_sess.add(
+                ItemVentaPOS(
+                    venta_id=venta.id,
+                    producto_id=linea["producto_id"],
+                    almacen_id=linea["almacen_id"],
+                    producto_nombre=asignacion.producto.nombre,
+                    cantidad=linea["cantidad"],
+                    precio_unitario=float(linea["precio"]),
+                    subtotal=float(linea["subtotal"]),
+                )
+            )
+        if efectivo_aplicado > 0:
+            db_sess.add(
+                PagoVentaPOS(
+                    venta_id=venta.id,
+                    medio="efectivo",
+                    monto=float(efectivo_aplicado),
+                )
+            )
+        if debito > 0:
+            db_sess.add(
+                PagoVentaPOS(venta_id=venta.id, medio="debito", monto=float(debito))
+            )
+
+        resumen_productos = ", ".join(
+            f"{linea['asignacion'].producto.nombre} x {linea['cantidad']}"
+            for linea in lineas
+        )
+        db_sess.add(
+            Movimiento(
+                cliente_id=cliente_id,
+                tipo="venta",
+                monto=float(total),
+                descripcion=(
+                    f"Venta POS #{venta.id}: {resumen_productos}. IVA 21% incluido."
+                )[:200],
+            )
+        )
+        db_sess.commit()
+        venta_id = venta.id
+        efectivo_esperado = _efectivo_esperado(db_sess, caja)
+    finally:
+        db_sess.close()
+
+    flash(
+        f"Venta #{venta_id} registrada. Cambio: "
+        f"{formatear_pesos_argentinos(cambio)}. Efectivo esperado en caja: "
+        f"{formatear_pesos_argentinos(efectivo_esperado)}.",
+        "success",
+    )
+    return redirect(url_for("core.punto_de_venta"))
+
+
+@core_bp.route("/vender")
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def vender():
+    return redirect(url_for("core.punto_de_venta"))
+
+
+@core_bp.route("/vender/registrar", methods=["POST"])
+@login_required
+@rol_requerido("admin", "cliente", "cajero")
+def registrar_venta():
+    flash("Usá el Punto de venta y registrá la operación en una caja abierta.", "error")
+    return redirect(url_for("core.punto_de_venta"))
+
+
+@core_bp.route("/productos")
+@login_required
+def productos():
+    db_sess = get_db_session()
+    try:
+        lista = db_sess.query(Producto).filter_by(activo=True).all()
+    finally:
+        db_sess.close()
+    return render_template(
+        "productos.html", config=current_app.config, user=current_user, productos=lista
+    )
+
+
+@core_bp.route("/productos/crear", methods=["GET", "POST"])
+@login_required
+@rol_requerido("admin", "cliente")
+def crear_producto():
+    if request.method == "POST":
+        nombre = request.form.get("nombre", "").strip()
+        descripcion = request.form.get("descripcion", "").strip()
+        imagen = request.form.get("imagen") or "producto_generico.png"
+        try:
+            precio = Decimal(request.form.get("precio", "0").replace(",", "."))
+        except InvalidOperation:
+            flash("Ingresá un precio válido en pesos argentinos.", "error")
+            return redirect(url_for("core.crear_producto"))
+        if not nombre or not precio.is_finite() or precio < 0:
+            flash("Revisá el nombre y el precio del producto.", "error")
+            return redirect(url_for("core.crear_producto"))
+        precio = precio.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+        try:
+            imagen_cargada = save_product_image(request.files.get("imagen_archivo"))
+        except ProductImageError as error:
+            flash(str(error), "error")
+            return redirect(url_for("core.crear_producto"))
+        imagen_guardada = imagen_cargada[1] if imagen_cargada else None
+        if imagen_cargada:
+            imagen = imagen_cargada[0]
+
+        db_sess = get_db_session()
+        try:
+            nuevo = Producto(
+                nombre=nombre,
+                descripcion=descripcion or None,
+                precio=float(precio),
+                imagen=imagen,
+            )
+            db_sess.add(nuevo)
+            db_sess.commit()
+        except SQLAlchemyError:
+            db_sess.rollback()
+            remove_product_image(imagen_guardada)
+            raise
+        finally:
+            db_sess.close()
+        flash(f"Producto {nombre} creado correctamente.", "success")
+        return redirect(url_for("core.productos"))
+
+    return render_template(
+        "crear_producto.html", config=current_app.config, user=current_user
+    )
+
+
+@core_bp.route("/productos/editar/<int:producto_id>", methods=["GET", "POST"])
+@login_required
+@rol_requerido("admin", "cliente")
+def editar_producto(producto_id):
+    db_sess = get_db_session()
+    try:
+        producto = db_sess.get(Producto, producto_id)
+        if producto is None:
+            return redirect(url_for("core.productos"))
+        if request.method == "POST":
+            nombre = request.form.get("nombre", "").strip()
+            try:
+                precio = Decimal(request.form.get("precio", "0").replace(",", "."))
+            except InvalidOperation:
+                flash("Ingresá un precio válido en pesos argentinos.", "error")
+                return redirect(
+                    url_for("core.editar_producto", producto_id=producto_id)
+                )
+            if not nombre or not precio.is_finite() or precio < 0:
+                flash("Revisá el nombre y el precio del producto.", "error")
+                return redirect(
+                    url_for("core.editar_producto", producto_id=producto_id)
+                )
+            precio = precio.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+            try:
+                imagen_cargada = save_product_image(request.files.get("imagen_archivo"))
+            except ProductImageError as error:
+                flash(str(error), "error")
+                return redirect(
+                    url_for("core.editar_producto", producto_id=producto_id)
+                )
+            imagen_guardada = imagen_cargada[1] if imagen_cargada else None
+            try:
+                producto.nombre = nombre
+                producto.descripcion = (
+                    request.form.get("descripcion", "").strip() or None
+                )
+                producto.precio = float(precio)
+                producto.imagen = (
+                    imagen_cargada[0]
+                    if imagen_cargada
+                    else request.form.get("imagen") or producto.imagen
+                )
+                db_sess.commit()
+            except SQLAlchemyError:
+                db_sess.rollback()
+                remove_product_image(imagen_guardada)
+                raise
+            flash("Producto actualizado correctamente.", "success")
+            return redirect(url_for("core.productos"))
+        return render_template(
+            "editar_producto.html",
+            config=current_app.config,
+            user=current_user,
+            producto=producto,
+        )
+    finally:
+        db_sess.close()
+
+
+@core_bp.route("/productos/eliminar/<int:producto_id>", methods=["POST"])
+@login_required
+@rol_requerido("admin", "cliente")
+def eliminar_producto(producto_id):
+    db_sess = get_db_session()
+    try:
+        producto = db_sess.get(Producto, producto_id)
+        if producto is None:
+            return redirect(url_for("core.productos"))
+        nombre = producto.nombre
+        registro = ProductoEliminado(
+            producto_id=producto.id,
+            nombre=producto.nombre,
+            descripcion=producto.descripcion,
+            precio=producto.precio,
+            imagen=producto.imagen,
+            eliminado_por_id=current_user.id,
+        )
+        db_sess.add(registro)
+        producto.activo = False
+        db_sess.commit()
+    finally:
+        db_sess.close()
+    flash(f"Producto {nombre} eliminado y registrado.", "success")
+    return redirect(url_for("core.productos"))
+
+
+@core_bp.route("/productos/eliminados")
+@login_required
+@rol_requerido("admin", "cliente")
+def productos_eliminados():
+    db_sess = get_db_session()
+    try:
+        lista = (
+            db_sess.query(ProductoEliminado)
+            .order_by(ProductoEliminado.fecha_eliminacion.desc())
+            .all()
+        )
+    finally:
+        db_sess.close()
+    return render_template(
+        "productos_eliminados.html",
+        config=current_app.config,
+        user=current_user,
+        eliminados=lista,
+    )
+
+
+@core_bp.route("/juego")
+@login_required
+def juego():
+    return render_template("juego.html", config=current_app.config, user=current_user)
+
+
+@core_bp.route("/juego/guardar", methods=["POST"])
+@login_required
+def guardar_puntaje():
+    data = request.get_json()
+    if not isinstance(data, dict):
+        return jsonify({"error": "Se esperaba un objeto JSON."}), 400
+    puntaje = data.get("puntaje", 0)
+    db_sess = get_db_session()
+    try:
+        nuevo = Puntaje(usuario_id=current_user.id, puntaje=puntaje)
+        db_sess.add(nuevo)
+        db_sess.commit()
+    finally:
+        db_sess.close()
+    return jsonify({"status": "ok", "puntaje": puntaje})
+
+
+@core_bp.route("/juego/ranking")
+@login_required
+def ranking():
+    db_sess = get_db_session()
+    try:
+        scores = db_sess.query(Puntaje).order_by(Puntaje.puntaje.desc()).limit(10).all()
+        user_ids = {score.usuario_id for score in scores}
+        usernames = {
+            usuario.id: usuario.username
+            for usuario in Usuario.query.filter(Usuario.id.in_(user_ids)).all()
+        }
+        top = [
+            {
+                "username": usernames.get(score.usuario_id, "Usuario desconocido"),
+                "puntaje": score.puntaje,
+                "fecha": score.fecha,
+            }
+            for score in scores
+        ]
+    finally:
+        db_sess.close()
+    return render_template(
+        "ranking.html", config=current_app.config, user=current_user, top=top
+    )

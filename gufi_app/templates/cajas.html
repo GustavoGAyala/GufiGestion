@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {% set nombre_app = config_cliente.nombre_app if config_cliente else config.APP_NAME %}
+    {% set logo_app = config_cliente.logo if config_cliente else config.LOGO %}
+    <title>Cajas - {{ nombre_app }}</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; color: #1f2937; }
+        header, main { max-width: 1000px; margin: 0 auto 20px; }
+        header { display: flex; align-items: center; gap: 16px; padding: 18px 22px; background: #fff; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,.1); }
+        header img { width: 64px; height: 64px; object-fit: contain; }
+        header h1 { margin: 0; color: #1e3a8a; font-size: 26px; }
+        h2 { font-size: 20px; }
+        header div { flex: 1; }
+        header a, a { color: #1e3a8a; text-decoration: none; }
+        .panel { margin-bottom: 18px; padding: 24px; background: #fff; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,.08); }
+        .acciones { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+        label { display: block; margin: 10px 0 5px; font-weight: bold; }
+        input, select { width: 100%; max-width: 360px; padding: 11px 12px; border: 1px solid #cbd5e1; border-radius: 7px; font: inherit; }
+        button, .boton { display: inline-block; padding: 11px 16px; border: 0; border-radius: 8px; background: #1e3a8a; color: #fff; font-weight: bold; cursor: pointer; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 11px; border-bottom: 1px solid #e0e7ff; text-align: left; vertical-align: top; }
+        th { color: #1e3a8a; }
+        .flash { margin: 0 0 14px; padding: 12px; border-radius: 8px; background: #e0e7ff; }
+        .error { color: #b91c1c; }
+        .success { color: #166534; }
+        .vacio { color: #64748b; }
+        @media (max-width: 700px) {
+            body { padding: 12px; }
+            header { flex-wrap: wrap; }
+            .tabla { overflow-x: auto; }
+        }
+    </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
+</head>
+<body>
+    <header>
+        <img src="{{ static_image_url(logo_app) }}" alt="Logo de {{ nombre_app }}">
+        <div>
+            <h1>{{ nombre_app }} — Cajas</h1>
+            <p>Usuario: {{ user.username }} ({{ user.rol }})</p>
+        </div>
+        <a href="{{ url_for('core.panel') }}">Volver al panel</a>
+    </header>
+    <main>
+        {% include "_notificaciones_modal.html" %}
+
+        {% if caja_activa %}
+            <section class="panel">
+                <h2>Caja activa: {{ caja_activa.cajero_username }}</h2>
+                <p>Cambio inicial: <strong>{{ caja_activa.monto_inicial|ars }}</strong></p>
+                <p>Efectivo esperado ahora: <strong>{{ efectivo_activo|ars }}</strong></p>
+                <a class="boton" href="{{ url_for('core.punto_de_venta') }}">Ir al punto de venta</a>
+            </section>
+        {% endif %}
+
+        {% if user.rol != "cajero" or not caja_propia %}
+            <section class="panel">
+                <h2>Iniciar caja</h2>
+                <p>Seleccioná el cajero y confirmá su contraseña. Cada cajero puede tener una caja abierta; distintos cajeros pueden operar en paralelo.</p>
+                <form method="post" action="{{ url_for('core.abrir_caja') }}">
+                    {% if usuarios_caja %}
+                        <label for="cajero_id">Cajero</label>
+                        <select id="cajero_id" name="cajero_id" required>
+                            <option value="">-- Seleccionar cajero --</option>
+                            {% for cajero in usuarios_caja %}
+                                <option value="{{ cajero.id }}">{{ cajero.username }}{% if cajero.rol == "cliente" %} (dueño del negocio){% endif %}</option>
+                            {% endfor %}
+                        </select>
+                        <label for="cajero_password">Contraseña del cajero</label>
+                        <input id="cajero_password" name="cajero_password" type="password" autocomplete="current-password" required>
+                    <label for="monto_inicial">Cambio inicial (ARS $)</label>
+                    <input id="monto_inicial" name="monto_inicial" type="number" min="0" step="0.01" value="0" required>
+                    <p><button type="submit">Abrir caja</button></p>
+                    {% else %}
+                        <p class="vacio">No hay cajeros activos asignados a este negocio.</p>
+                    {% endif %}
+                </form>
+            </section>
+        {% endif %}
+
+        <section class="panel">
+            <h2>Registro de cajas</h2>
+            {% if cajas %}
+                <div class="tabla">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Cajero</th>
+                                <th>Inicio</th>
+                                <th>Estado</th>
+                                <th>Cambio inicial</th>
+                                <th>Efectivo esperado</th>
+                                <th>Cierre / conteo</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for registro in cajas %}
+                                {% set caja = registro.caja %}
+                                <tr>
+                                    <td>{{ caja.cajero_username }}</td>
+                                    <td>{{ caja.abierta_en.strftime('%d/%m/%Y %H:%M') }}</td>
+                                    <td>{{ "Abierta" if not caja.cerrada_en else "Cerrada" }}</td>
+                                    <td>{{ caja.monto_inicial|ars }}</td>
+                                    <td>{{ registro.efectivo_esperado|ars }}</td>
+                                    <td>
+                                        {% if caja.cerrada_en %}
+                                            <div>Cerrada: {{ caja.cerrada_en.strftime('%d/%m/%Y %H:%M') }}</div>
+                                            <div>Contado: {{ caja.efectivo_contado|ars }}</div>
+                                            <div>Diferencia: {{ caja.diferencia|ars }}</div>
+                                        {% else %}
+                                            <form class="acciones" method="post" action="{{ url_for('core.seleccionar_caja', caja_id=caja.id) }}">
+                                                <button type="submit">
+                                                    {{ "Caja activa" if caja_activa and caja_activa.id == caja.id else "Usar para vender" }}
+                                                </button>
+                                            </form>
+                                            {% if user.rol != "cajero" or caja.cajero_id == user.id %}
+                                            <form method="post" action="{{ url_for('core.cerrar_caja', caja_id=caja.id) }}">
+                                                <label for="efectivo_contado_{{ caja.id }}">Efectivo contado (ARS $)</label>
+                                                <input id="efectivo_contado_{{ caja.id }}" name="efectivo_contado" type="number" min="0" step="0.01" required>
+                                                <button type="submit">Cerrar y comparar</button>
+                                            </form>
+                                            {% endif %}
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="vacio">Todavía no hay cajas abiertas ni cierres registrados.</p>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

@@ -1,0 +1,239 @@
+:root {
+    --app-primary: #1e3a8a;
+    --app-background: #f4f6f8;
+    --app-surface: #fff;
+    --app-surface-muted: #f8fafc;
+    --app-text: #1f2937;
+    --app-muted: #64748b;
+    --app-border: #dbe2ea;
+}
+
+html[data-theme="dark"] {
+    color-scheme: dark;
+    --app-background: #111827;
+    --app-surface: #1f2937;
+    --app-surface-muted: #273449;
+    --app-text: #e5e7eb;
+    --app-muted: #aab6c5;
+    --app-border: #3c4a5e;
+}
+
+body {
+    background: var(--app-background) !important;
+    color: var(--app-text);
+}
+
+header img {
+    max-width: 68px !important;
+}
+
+.encabezado img:not(.logo) {
+    max-width: 220px !important;
+    max-height: 96px !important;
+}
+
+.login-page {
+    background: linear-gradient(
+        135deg,
+        var(--app-primary),
+        color-mix(in srgb, var(--app-primary), white 24%)
+    ) !important;
+}
+
+h1,
+h2,
+h3,
+.menu-lateral h3,
+.titulo-pagina h2,
+.rol,
+.cliente-activo,
+.dashboard-card strong,
+.rank-card strong,
+.valor,
+th,
+a {
+    color: var(--app-primary) !important;
+}
+
+button:not(.gufi-theme-toggle),
+input[type="submit"],
+.boton,
+.btn,
+.navegacion a:not(.secundario) {
+    background-color: var(--app-primary) !important;
+    border-color: var(--app-primary) !important;
+    color: #fff !important;
+}
+
+.rol,
+.sesion .vista-global {
+    background-color: color-mix(in srgb, var(--app-primary), white 90%) !important;
+}
+
+.caja-grande {
+    background: linear-gradient(
+        135deg,
+        var(--app-primary),
+        color-mix(in srgb, var(--app-primary), white 22%)
+    ) !important;
+}
+
+.vista-previa-color {
+    margin: 12px 0;
+    padding: 14px;
+    border-radius: 8px;
+    background: var(--app-primary);
+    color: #fff;
+    font-weight: bold;
+}
+
+.gufi-theme-toggle {
+    position: fixed;
+    z-index: 9999;
+    top: 16px;
+    right: 16px;
+    display: grid;
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    place-items: center;
+    border: 1px solid var(--app-primary);
+    border-radius: 50%;
+    background: var(--app-surface);
+    color: var(--app-primary);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, .2);
+    cursor: pointer;
+}
+
+.gufi-theme-toggle svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.gufi-theme-toggle-in-session {
+    position: static;
+    flex: 0 0 36px;
+}
+
+.gufi-theme-toggle:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--app-primary), white 45%);
+    outline-offset: 3px;
+}
+
+html[data-theme="dark"] body,
+html[data-theme="dark"] body * {
+    border-color: var(--app-border);
+}
+
+html[data-theme="dark"] header,
+html[data-theme="dark"] nav,
+html[data-theme="dark"] main,
+html[data-theme="dark"] section,
+html[data-theme="dark"] article,
+html[data-theme="dark"] aside,
+html[data-theme="dark"] form,
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .tarjeta,
+html[data-theme="dark"] .estadisticas,
+html[data-theme="dark"] .menu-lateral,
+html[data-theme="dark"] .encabezado,
+html[data-theme="dark"] .tenant-box,
+html[data-theme="dark"] .info-adicional,
+html[data-theme="dark"] .modal,
+html[data-theme="dark"] .modal-contenido,
+html[data-theme="dark"] .contenedor,
+html[data-theme="dark"] .contenedor-principal,
+html[data-theme="dark"] .tabla-contenedor,
+html[data-theme="dark"] .rank-card,
+html[data-theme="dark"] .dashboard-card,
+html[data-theme="dark"] .selector {
+    background-color: var(--app-surface) !important;
+    color: var(--app-text) !important;
+    border-color: var(--app-border) !important;
+}
+
+html[data-theme="dark"] .login-page {
+    background: linear-gradient(135deg, #0b1220, #26344b) !important;
+}
+
+html[data-theme="dark"] .login-box {
+    background-color: var(--app-surface) !important;
+    color: var(--app-text) !important;
+    border: 1px solid var(--app-border);
+}
+
+html[data-theme="dark"] .menu-lateral a,
+html[data-theme="dark"] .dashboard-card,
+html[data-theme="dark"] .rank-card,
+html[data-theme="dark"] .info-adicional,
+html[data-theme="dark"] .tenant-activo {
+    background: var(--app-surface-muted) !important;
+}
+
+html[data-theme="dark"] body,
+html[data-theme="dark"] p,
+html[data-theme="dark"] label,
+html[data-theme="dark"] td,
+html[data-theme="dark"] li,
+html[data-theme="dark"] small,
+html[data-theme="dark"] strong,
+html[data-theme="dark"] h4,
+html[data-theme="dark"] .vacio,
+html[data-theme="dark"] .detalle,
+html[data-theme="dark"] .subtext {
+    color: var(--app-text);
+}
+
+html[data-theme="dark"] h1,
+html[data-theme="dark"] h2,
+html[data-theme="dark"] h3,
+html[data-theme="dark"] .menu-lateral h3,
+html[data-theme="dark"] .titulo-pagina h2,
+html[data-theme="dark"] th,
+html[data-theme="dark"] a {
+    color: color-mix(in srgb, var(--app-primary), white 28%) !important;
+}
+
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+    background-color: #111827 !important;
+    color: var(--app-text) !important;
+    border-color: var(--app-border) !important;
+}
+
+html[data-theme="dark"] .navegacion a:not(.secundario),
+html[data-theme="dark"] .boton,
+html[data-theme="dark"] .btn,
+html[data-theme="dark"] button:not(.gufi-theme-toggle),
+html[data-theme="dark"] input[type="submit"] {
+    background-color: var(--app-primary) !important;
+    color: #fff !important;
+}
+
+html[data-theme="dark"] .navegacion a.secundario,
+html[data-theme="dark"] .boton-secundario {
+    background-color: var(--app-surface-muted) !important;
+    color: color-mix(in srgb, var(--app-primary), white 28%) !important;
+}
+
+html[data-theme="dark"] .dashboard-card strong,
+html[data-theme="dark"] .valor,
+html[data-theme="dark"] .rank-card strong,
+html[data-theme="dark"] .caja-grande {
+    color: #fff !important;
+}
+
+html[data-theme="dark"] .flash-modal p {
+    color: #fca5a5 !important;
+}
+
+html[data-theme="dark"] .caja-grande {
+    background: linear-gradient(135deg, var(--app-primary), #334155) !important;
+}

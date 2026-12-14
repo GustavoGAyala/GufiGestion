@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>
-        {% if user.rol in ['admin', 'cliente'] %}Administración{% elif user.rol == 'cajero' %}Caja{% else %}Panel{% endif %}
+        {% if user.rol in ['admin', 'cliente', 'administrador'] %}Administración{% elif user.rol == 'cajero' %}Caja{% else %}Panel{% endif %}
         - {% if config_cliente %}{{ config_cliente.nombre_app }}{% else %}{{ config.APP_NAME }}{% endif %}
     </title>
     <style>
@@ -16,39 +16,49 @@
         }
 
         .encabezado {
-            display: flex;
-            flex-direction: column;
+            box-sizing: border-box;
+            display: grid;
+            grid-template-columns: 320px minmax(160px, 1fr) minmax(330px, auto);
             align-items: center;
-            justify-content: center;
+            gap: 20px;
             background: white;
-            padding: 30px;
+            padding: 16px 20px;
             border-radius: 12px;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-            max-width: 100%;
+            max-width: 1200px;
             margin: 0 auto 20px auto;
-            position: relative;
+        }
+
+        .marca {
+            grid-column: 1;
+            display: flex;
+            align-items: center;
+            min-width: 0;
         }
 
         .encabezado img {
             max-width: 200px;
+            max-height: 88px;
             height: auto;
             display: block;
+            object-fit: contain;
         }
 
         .encabezado h1 {
-            color: {% if config_cliente %}{{ config_cliente.color_primario }}{% else %}#1e3a8a{% endif %};
-            font-size: 40px;
-            margin: 20px 0 0 0;
+            grid-column: 2;
+            color: {{ app_primary_color }};
+            font-size: 32px;
+            margin: 0;
             text-align: center;
         }
 
         .sesion {
-            position: absolute;
-            top: 20px;
-            right: 30px;
+            grid-column: 3;
             display: flex;
             align-items: center;
-            gap: 10px;
+            justify-content: flex-end;
+            flex-wrap: wrap;
+            gap: 8px;
         }
 
         .rol {
@@ -64,6 +74,35 @@
             color: #1e3a8a;
             text-decoration: none;
             font-size: 14px;
+        }
+
+        .selector-cliente {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 8px;
+            font-size: 13px;
+        }
+
+        .cliente-activo {
+            color: #1e3a8a;
+            font-weight: bold;
+        }
+
+        .selector-cliente select {
+            max-width: 170px;
+            padding: 7px 8px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            background: #fff;
+            color: #1e3a8a;
+        }
+
+        .sesion .vista-global {
+            padding: 7px 9px;
+            border-radius: 6px;
+            background: #e0e7ff;
+            font-weight: bold;
         }
 
         .contenedor-principal {
@@ -115,36 +154,6 @@
         .menu-lateral a:active {
             transform: translateX(2px) scale(0.98);
             background: #c7d2fe;
-        }
-
-        .tenant-box {
-            background: #f4f6f8;
-            border: 2px solid #e0e7ff;
-            border-radius: 8px;
-            padding: 15px;
-            margin-bottom: 15px;
-        }
-
-        .tenant-box h4 {
-            color: #1e3a8a;
-            margin-top: 0;
-            font-size: 14px;
-        }
-
-        .tenant-box a {
-            font-size: 13px;
-            padding: 8px 12px;
-            margin-bottom: 5px;
-        }
-
-        .tenant-activo {
-            background: #dbeafe;
-            color: #1e40af;
-            padding: 8px 12px;
-            border-radius: 6px;
-            font-weight: bold;
-            margin-bottom: 10px;
-            font-size: 14px;
         }
 
         .estadisticas {
@@ -203,7 +212,91 @@
             color: #333;
         }
 
+        .dashboard-section + .dashboard-section {
+            margin-top: 28px;
+        }
+
+        .dashboard-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+        }
+
+        .dashboard-card {
+            padding: 16px;
+            border: 1px solid #e0e7ff;
+            border-radius: 10px;
+            background: #f8faff;
+        }
+
+        .dashboard-card span {
+            display: block;
+            color: #64748b;
+            font-size: 13px;
+        }
+
+        .dashboard-card strong {
+            display: block;
+            margin-top: 7px;
+            color: #1e3a8a;
+            font-size: 21px;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+        }
+
+        .dashboard-table {
+            width: 100%;
+            min-width: 700px;
+            border-collapse: collapse;
+        }
+
+        .dashboard-table th,
+        .dashboard-table td {
+            padding: 10px 8px;
+            border-bottom: 1px solid #e8edf5;
+            text-align: left;
+        }
+
+        .dashboard-table th {
+            color: #475569;
+            font-size: 13px;
+        }
+
+        .dashboard-table td {
+            font-size: 14px;
+        }
+
+        .dashboard-empty {
+            color: #64748b;
+        }
+
+        @media (max-width: 1100px) {
+            .encabezado {
+                grid-template-columns: 220px minmax(0, 1fr);
+            }
+            .sesion {
+                grid-column: 1 / -1;
+                justify-content: center;
+            }
+        }
+
         @media (max-width: 900px) {
+            .encabezado {
+                grid-template-columns: 1fr;
+                gap: 12px;
+                text-align: center;
+            }
+            .marca,
+            .encabezado h1,
+            .sesion {
+                grid-column: 1;
+                justify-content: center;
+            }
+            .encabezado h1 {
+                font-size: 26px;
+            }
             .contenedor-principal {
                 flex-direction: column;
             }
@@ -212,84 +305,206 @@
             }
         }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <div class="encabezado">
+        <div class="marca">
         {% if config_cliente %}
             <img src="{{ url_for('static', filename=config_cliente.logo) }}" alt="Logo de {{ config_cliente.nombre_app }}">
-            <h1>{{ config_cliente.nombre_app }}</h1>
         {% else %}
             <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo de {{ config.APP_NAME }}">
-            <h1>{{ config.APP_NAME }}</h1>
         {% endif %}
+        </div>
+        <h1>{% if config_cliente %}{{ config_cliente.nombre_app }}{% else %}{{ config.APP_NAME }}{% endif %}</h1>
         <div class="sesion">
-            <span class="rol">{{ user.rol|capitalize }}</span>
-            <a href="{{ url_for('logout') }}">Cerrar sesión</a>
+            {% if user.rol == 'admin' %}
+                <div class="selector-cliente" id="selector-cliente">
+                    <span>Cliente activo:</span>
+                    <strong class="cliente-activo">
+                        {% if tenant_activo %}
+                            {{ tenants|selectattr("id", "equalto", tenant_activo)|map(attribute="username")|first }}
+                        {% else %}
+                            Todos
+                        {% endif %}
+                    </strong>
+                    {% if tenant_activo %}
+                        <a class="vista-global" href="{{ url_for('core.limpiar_tenant') }}">Vista global</a>
+                    {% endif %}
+                    <label for="cambiar-cliente">Cambiar a:</label>
+                    <select id="cambiar-cliente" onchange="if (this.value) window.location.href = this.value">
+                        <option value="" {% if not tenant_activo %}selected{% endif %} disabled>Seleccionar</option>
+                        {% for t in tenants %}
+                            <option value="{{ url_for('core.seleccionar_tenant', tenant_id=t.id) }}" {% if tenant_activo == t.id %}selected{% endif %}>{{ t.username }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            {% endif %}
+            <span class="rol">
+                {% if user.rol in ['cliente', 'administrador'] %}
+                    Administrador del negocio
+                {% else %}
+                    {{ user.rol|capitalize }}
+                {% endif %}
+            </span>
+            <a href="{{ url_for('core.logout') }}">Cerrar sesión</a>
         </div>
     </div>
 
+    {% include "_notificaciones_modal.html" %}
+
     <div class="contenedor-principal">
         <div class="menu-lateral">
-            <h3>Opciones</h3>
+            <h3>Panel</h3>
 
             {% if user.rol == 'admin' %}
-                <div class="tenant-box">
-                    <h4>Cliente activo:</h4>
-                    {% if tenant_activo %}
-                        <div class="tenant-activo">
-                            {{ tenants|selectattr("id", "equalto", tenant_activo)|map(attribute="username")|first }}
-                        </div>
-                        <a href="{{ url_for('limpiar_tenant') }}">Volver a vista global</a>
-                    {% else %}
-                        <div class="tenant-activo">Todos (vista global)</div>
-                    {% endif %}
-                    <hr style="border: 1px solid #e0e7ff; margin: 10px 0;">
-                    <h4>Cambiar a:</h4>
-                    {% for t in tenants %}
-                        <a href="{{ url_for('seleccionar_tenant', tenant_id=t.id) }}">{{ t.username }}</a>
-                    {% endfor %}
-                </div>
+                {% if not tenant_activo %}
+                    <a href="#selector-cliente">Almacenes (seleccioná un cliente)</a>
+                {% endif %}
             {% endif %}
 
             {% if user.rol == 'admin' %}
-                <a href="{{ url_for('usuarios') }}">Gestionar usuarios</a>
-                <a href="{{ url_for('clientes') }}">Gestionar clientes</a>
-                <a href="{{ url_for('productos') }}">Gestionar productos</a>
-                <a href="{{ url_for('vender') }}">Registrar venta</a>
-                <a href="{{ url_for('juego') }}">Jugar un recreo retro</a>
-                <a href="{{ url_for('ranking') }}">Ver ranking del juego</a>
+                <a href="{{ url_for('core.usuarios') }}">Gestionar usuarios</a>
+                <a href="{{ url_for('core.clientes') }}">Gestionar clientes</a>
+                <a href="{{ url_for('core.productos') }}">Gestionar productos</a>
+                {% if plan == 'inventario' and tenant_activo %}
+                    <a href="{{ url_for('core.punto_de_venta') }}">Punto de venta</a>
+                    <a href="{{ url_for('core.cajas') }}">Cajas</a>
+                {% endif %}
+                <a href="{{ url_for('core.juego') }}">Jugar un recreo retro</a>
+                <a href="{{ url_for('core.ranking') }}">Ver ranking del juego</a>
             {% elif user.rol == 'cliente' %}
-                <a href="{{ url_for('usuarios') }}">Gestionar usuarios</a>
-                <a href="{{ url_for('clientes') }}">Gestionar clientes</a>
-                <a href="{{ url_for('productos') }}">Gestionar productos</a>
-                <a href="{{ url_for('vender') }}">Registrar venta</a>
-                <a href="{{ url_for('juego') }}">Jugar un recreo retro</a>
-                <a href="{{ url_for('ranking') }}">Ver ranking del juego</a>
+                <a href="{{ url_for('core.usuarios') }}">Gestionar usuarios</a>
+                <a href="{{ url_for('core.clientes') }}">Gestionar clientes</a>
+                <a href="{{ url_for('core.productos') }}">Gestionar productos</a>
+                {% if plan == 'inventario' %}
+                    <a href="{{ url_for('core.punto_de_venta') }}">Punto de venta</a>
+                    <a href="{{ url_for('core.cajas') }}">Cajas</a>
+                {% endif %}
+                <a href="{{ url_for('core.juego') }}">Jugar un recreo retro</a>
+                <a href="{{ url_for('core.ranking') }}">Ver ranking del juego</a>
+            {% elif user.rol == 'administrador' %}
+                <a href="{{ url_for('core.usuarios') }}">Gestionar usuarios</a>
             {% elif user.rol == 'cajero' %}
-                <a href="{{ url_for('vender') }}">Registrar venta</a>
-                <a href="{{ url_for('clientes') }}">Ver clientes</a>
-                <a href="{{ url_for('productos') }}">Ver productos</a>
-                <a href="{{ url_for('juego') }}">Jugar un recreo retro</a>
-                <a href="{{ url_for('ranking') }}">Ver ranking del juego</a>
+                {% if plan == 'inventario' %}
+                    <a href="{{ url_for('core.punto_de_venta') }}">Punto de venta</a>
+                    <a href="{{ url_for('core.cajas') }}">Mi caja</a>
+                {% endif %}
+                <a href="{{ url_for('core.clientes') }}">Ver clientes</a>
+                <a href="{{ url_for('core.productos') }}">Ver productos</a>
+                <a href="{{ url_for('core.juego') }}">Jugar un recreo retro</a>
+                <a href="{{ url_for('core.ranking') }}">Ver ranking del juego</a>
+            {% endif %}
+
+            {% if plan == 'inventario' and (user.rol != 'admin' or tenant_activo) %}
+                <a href="{{ url_for('inventario.dashboard') }}">Almacenes</a>
             {% endif %}
         </div>
 
         <div class="estadisticas">
-            <h3>Estadísticas</h3>
-            {% if user.rol == 'cajero' %}
-                <div class="caja-grande">
-                    <h4>Total vendido por ahora</h4>
-                    <p class="monto"><span class="moneda">$</span> {{ "%.2f"|format(ventas_cajero) }}</p>
-                </div>
-                <div class="info-adicional">
-                    <p><strong>Cajero:</strong> {{ user.username }}</p>
-                    <p><strong>Estado:</strong> Activo</p>
-                </div>
+            {% if resumen_panel %}
+                {% if resumen_panel.core %}
+                    <section class="dashboard-section">
+                        <h3>Estadísticas</h3>
+                        <div class="dashboard-cards">
+                            <article class="dashboard-card">
+                                <span>Clientes</span>
+                                <strong>{{ resumen_panel.clientes }}</strong>
+                            </article>
+                            <article class="dashboard-card">
+                                <span>Ventas</span>
+                                <strong>{{ resumen_panel.ventas|ars }}</strong>
+                            </article>
+                            <article class="dashboard-card">
+                                <span>Operaciones</span>
+                                <strong>{{ resumen_panel.cantidad_ventas }}</strong>
+                            </article>
+                            <article class="dashboard-card">
+                                <span>Devoluciones</span>
+                                <strong>{{ resumen_panel.devoluciones|ars }}</strong>
+                            </article>
+                            <article class="dashboard-card">
+                                <span>Pagos recibidos</span>
+                                <strong>{{ resumen_panel.pagos|ars }}</strong>
+                            </article>
+                        </div>
+                    </section>
+                {% else %}
+                    <section class="dashboard-section">
+                        <h3>{{ resumen_panel.titulo }}</h3>
+                        <div class="dashboard-cards">
+                            {% if user.rol == 'admin' %}
+                                <article class="dashboard-card">
+                                    <span>Negocios activos</span>
+                                    <strong>{{ resumen_panel.negocios }}</strong>
+                                </article>
+                            {% endif %}
+                            <article class="dashboard-card">
+                                <span>Cajeros</span>
+                                <strong>{{ resumen_panel.cajeros }}</strong>
+                            </article>
+                            <article class="dashboard-card">
+                                <span>Ventas</span>
+                                <strong>{{ resumen_panel.ventas|ars }}</strong>
+                            </article>
+                            <article class="dashboard-card">
+                                <span>Operaciones</span>
+                                <strong>{{ resumen_panel.cantidad_ventas }}</strong>
+                            </article>
+                            <article class="dashboard-card">
+                                <span>Unidades vendidas</span>
+                                <strong>{{ resumen_panel.unidades }}</strong>
+                            </article>
+                            <article class="dashboard-card">
+                                <span>Diferencia absoluta</span>
+                                <strong>{{ resumen_panel.diferencia_abs|ars }}</strong>
+                            </article>
+                            <article class="dashboard-card">
+                                <span>Diferencia neta</span>
+                                <strong>{{ resumen_panel.diferencia_neta|ars }}</strong>
+                            </article>
+                        </div>
+                    </section>
+
+                    <section class="dashboard-section">
+                        <h3>Estadísticas de cajeros</h3>
+                        {% if estadisticas_cajeros_panel %}
+                            <div class="table-wrap">
+                                <table class="dashboard-table">
+                                    <thead>
+                                        <tr>
+                                            <th>Cajero</th>
+                                            {% if user.rol == 'admin' %}<th>Negocio</th>{% endif %}
+                                            <th>Ventas</th>
+                                            <th>Operaciones</th>
+                                            <th>Unidades</th>
+                                            <th>Diferencia de caja</th>
+                                            <th>Diferencia neta</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for cajero in estadisticas_cajeros_panel %}
+                                            <tr>
+                                                <td>{{ cajero.nombre }}</td>
+                                                {% if user.rol == 'admin' %}<td>{{ cajero.negocio }}</td>{% endif %}
+                                                <td>{{ cajero.ventas|ars }}</td>
+                                                <td>{{ cajero.cantidad_ventas }}</td>
+                                                <td>{{ cajero.unidades }}</td>
+                                                <td>{{ cajero.diferencia_abs|ars }}</td>
+                                                <td>{{ cajero.diferencia_neta|ars }}</td>
+                                            </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        {% else %}
+                            <p class="dashboard-empty">Todavía no hay estadísticas de cajeros para mostrar.</p>
+                        {% endif %}
+                    </section>
+                {% endif %}
             {% else %}
-                <div class="info-adicional">
-                    <p>Bienvenido, {{ user.username }}.</p>
-                    <p>Desde este panel podés administrar el sistema.</p>
-                </div>
+                <h3>Estadísticas</h3>
+                <p class="dashboard-empty">Las estadísticas personales de caja requieren el plan Inventario.</p>
             {% endif %}
         </div>
     </div>

@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>Productos Eliminados - {{ config.APP_NAME }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='table-filter.css') }}">
     <style>
         body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }
         header { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; align-items: center; }
@@ -14,6 +15,7 @@
         th { background: #e0e7ff; color: #1e3a8a; }
         a { color: #1e3a8a; text-decoration: none; }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>
@@ -22,15 +24,18 @@
             <h1>{{ config.APP_NAME }} - Productos Eliminados</h1>
         </div>
         <div>
-            <a href="{{ url_for('productos') }}">Volver a productos</a> |
-            <a href="{{ url_for('panel') }}">Panel</a>
+            <a href="{{ url_for('core.productos') }}">Volver a productos</a> |
+            <a href="{{ url_for('core.panel') }}">Panel</a>
         </div>
     </header>
     <div class="panel">
         <h2>Historial de productos eliminados</h2>
-        <table>
+        <div class="tabla-herramientas">
+            <input class="buscador-tabla" type="search" data-table-search="tabla-eliminados" placeholder="Buscar productos eliminados..." aria-label="Buscar productos eliminados">
+        </div>
+        <table id="tabla-eliminados">
             <thead>
-                <tr>
+                <tr data-empty-state>
                     <th>ID Producto</th>
                     <th>Nombre</th>
                     <th>Descripción</th>
@@ -45,7 +50,7 @@
                     <td>{{ p.producto_id }}</td>
                     <td>{{ p.nombre }}</td>
                     <td>{{ p.descripcion }}</td>
-                    <td>$ {{ "%.2f"|format(p.precio) }}</td>
+                    <td>{{ p.precio|ars }}</td>
                     <td>{{ p.eliminado_por.username }}</td>
                     <td>{{ p.fecha_eliminacion.strftime('%d/%m/%Y %H:%M') }}</td>
                 </tr>
@@ -57,5 +62,6 @@
             </tbody>
         </table>
     </div>
+    <script src="{{ url_for('static', filename='table-filter.js') }}" defer></script>
 </body>
 </html>

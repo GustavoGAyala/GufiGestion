@@ -1,0 +1,95 @@
+{% set mensajes = namespace(errores=[], avisos=[]) %}
+{% for categoria, mensaje in get_flashed_messages(with_categories=true) %}
+    {% if categoria == "error" %}
+        {% set mensajes.errores = mensajes.errores + [mensaje] %}
+    {% else %}
+        {% set mensajes.avisos = mensajes.avisos + [(categoria, mensaje)] %}
+    {% endif %}
+{% endfor %}
+
+<style>
+    .flash-modal-aviso { margin: 0 0 12px; padding: 12px; border-radius: 8px; background: #e0e7ff; }
+    .flash-modal-aviso.success { color: #166534; }
+    .flash-modal-aviso.warning { color: #92400e; }
+    .flash-modal-fondo { position: fixed; z-index: 10000; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(15, 23, 42, .58); }
+    .flash-modal-fondo[hidden] { display: none; }
+    .flash-modal { width: min(100%, 440px); padding: 26px; border-radius: 16px; background: #fff; box-shadow: 0 24px 70px rgba(15, 23, 42, .3); text-align: center; }
+    .flash-modal h2 { margin: 0 0 12px; color: #1e3a8a; font-size: 22px; }
+    .flash-modal p { margin: 0 0 12px; color: #b91c1c; line-height: 1.5; text-align: center; }
+    .flash-modal button { display: block; min-width: 100px; margin: 18px auto 0; padding: 10px 20px; border: 0; border-radius: 8px; background: #1e3a8a; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+    .flash-modal button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 3px; }
+</style>
+
+{% for categoria, mensaje in mensajes.avisos %}
+    <p class="flash-modal-aviso {{ categoria }}">{{ mensaje }}</p>
+{% endfor %}
+
+{% if mensajes.errores %}
+    <div id="flashModalBackdrop" class="flash-modal-fondo">
+        <section class="flash-modal" role="alertdialog" aria-modal="true" aria-labelledby="flashModalTitle">
+            <h2 id="flashModalTitle">No se pudo completar</h2>
+            <div data-flash-modal-messages>
+                {% for mensaje in mensajes.errores %}
+                    <p>{{ mensaje }}</p>
+                {% endfor %}
+            </div>
+            <button type="button" data-flash-modal-ok autofocus>OK</button>
+        </section>
+    </div>
+{% endif %}
+
+<script>
+    (function () {
+        let lastInvalidField = null;
+
+        function showFlashModal(message) {
+            let backdrop = document.getElementById('flashModalBackdrop');
+            if (!backdrop) {
+                backdrop = document.createElement('div');
+                backdrop.id = 'flashModalBackdrop';
+                backdrop.className = 'flash-modal-fondo';
+                backdrop.innerHTML = '<section class="flash-modal" role="alertdialog" aria-modal="true" aria-labelledby="flashModalTitle"><h2 id="flashModalTitle">Revisá los datos</h2><div data-flash-modal-messages></div><button type="button" data-flash-modal-ok>OK</button></section>';
+                document.body.appendChild(backdrop);
+            }
+
+            const messages = backdrop.querySelector('[data-flash-modal-messages]');
+            messages.replaceChildren();
+            const paragraph = document.createElement('p');
+            paragraph.textContent = message;
+            messages.appendChild(paragraph);
+            backdrop.hidden = false;
+            backdrop.querySelector('[data-flash-modal-ok]').focus();
+        }
+
+        document.addEventListener('click', function (event) {
+            if (!event.target.matches('[data-flash-modal-ok]')) return;
+            const backdrop = document.getElementById('flashModalBackdrop');
+            if (backdrop) backdrop.hidden = true;
+            const target = lastInvalidField ||
+                document.querySelector('#cajero_id, #cajero_password, #monto_inicial, #clienteId, #username');
+            if (target) target.focus();
+            lastInvalidField = null;
+        });
+
+        document.addEventListener('keydown', function (event) {
+            const backdrop = document.getElementById('flashModalBackdrop');
+            if (event.key === 'Tab' && backdrop && !backdrop.hidden) {
+                event.preventDefault();
+                backdrop.querySelector('[data-flash-modal-ok]').focus();
+            }
+        });
+
+        document.addEventListener('invalid', function (event) {
+            event.preventDefault();
+            lastInvalidField = event.target;
+            event.target.setAttribute('aria-invalid', 'true');
+            showFlashModal(event.target.validationMessage || 'Revisá los datos ingresados.');
+        }, true);
+
+        const initialBackdrop = document.getElementById('flashModalBackdrop');
+        if (initialBackdrop) {
+            initialBackdrop.querySelector('[data-flash-modal-ok]').focus();
+        }
+        window.showFlashModal = showFlashModal;
+    })();
+</script>

@@ -16,6 +16,7 @@
         .success { color: #16a34a; font-size: 14px; margin-top: 10px; }
         a { color: #1e3a8a; text-decoration: none; }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>
@@ -27,24 +28,57 @@
         <form method="POST">
             <label>Nombre de usuario</label>
             <input type="text" name="username" required>
-            <label>Contraseña</label>
+            <label>Contraseña de acceso</label>
             <input type="password" name="password" required>
             <label>Rol</label>
+            {% set puede_elegir_admin_negocio = puede_crear_administrador and user.rol in ['cliente', 'admin'] %}
             <select name="rol" required>
-                <option value="cajero">Cajero</option>
-                <option value="cliente">Cliente (dueño del negocio)</option>
-                {% if user.rol == 'admin' %}
-                <option value="admin">Administrador del sistema</option>
+                {% if user.rol == 'admin' and tenant_id is none %}
+                    <option value="admin">Administrador del sistema</option>
+                    <option value="cliente">Cliente (dueño del negocio)</option>
+                {% else %}
+                    {% if puede_crear_cajero %}
+                    <option value="cajero">Cajero</option>
+                    {% endif %}
+                    {% if puede_elegir_admin_negocio %}
+                    <option value="administrador">Administrador del negocio</option>
+                    {% endif %}
+                    {% if not puede_crear_cajero and not puede_elegir_admin_negocio %}
+                    <option value="" selected disabled>No quedan cupos disponibles</option>
+                    {% endif %}
                 {% endif %}
             </select>
+            {% if tenant_id %}
+            <small>Cajeros activos: {{ cantidad_cajeros }} de {{ limite_cajeros }}.</small>
+            <small>Administradores del negocio: {{ cantidad_administradores }} de {{ limite_administradores }}.</small>
+            {% endif %}
+            {% if user.rol == 'admin' and tenant_id is none %}
+            <div id="plan-negocio" hidden>
+                <label for="plan">Plan del negocio</label>
+                <select id="plan" name="plan">
+                    <option value="core">Core</option>
+                    <option value="inventario">Inventario</option>
+                </select>
+                <small>Los cajeros heredan el plan asignado al negocio.</small>
+            </div>
+            {% else %}
+            <small>Los cajeros quedan vinculados al negocio activo y heredan su plan.</small>
+            {% endif %}
             <button type="submit">Crear usuario</button>
         </form>
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% for category, message in messages %}
-                <p class="{{ 'error' if category == 'error' else 'success' }}">{{ message }}</p>
-            {% endfor %}
-        {% endwith %}
-        <a href="{{ url_for('usuarios') }}">Volver al listado</a>
+        {% include "_notificaciones_modal.html" %}
+        <a href="{{ url_for('core.usuarios') }}">Volver al listado</a>
     </div>
+    {% if user.rol == 'admin' and tenant_id is none %}
+    <script>
+        const roleSelect = document.querySelector('select[name="rol"]');
+        const planField = document.getElementById('plan-negocio');
+        function updatePlanVisibility() {
+            planField.hidden = roleSelect.value !== 'cliente';
+        }
+        roleSelect.addEventListener('change', updatePlanVisibility);
+        updatePlanVisibility();
+    </script>
+    {% endif %}
 </body>
 </html>

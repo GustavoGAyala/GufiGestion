@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Estadísticas globales - {{ config.APP_NAME }}</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 20px; color: #172033; background: #f3f6fb; font-family: Arial, sans-serif; }
+        header, main { max-width: 1160px; margin: 0 auto 18px; }
+        header { display: flex; align-items: center; gap: 14px; padding: 16px 20px; background: #fff; border-radius: 14px; box-shadow: 0 6px 20px rgba(30,58,138,.08); }
+        header img { width: 52px; height: 52px; object-fit: contain; }
+        header div { flex: 1; }
+        header h1 { margin: 0; color: #1e3a8a; font-size: 26px; }
+        header p { margin: 5px 0 0; color: #64748b; }
+        h2 { margin: 0 0 16px; font-size: 20px; }
+        h3 { margin: 0 0 8px; color: #64748b; font-size: 14px; }
+        a { color: #1e40af; text-decoration: none; }
+        .panel { margin-bottom: 16px; padding: 22px; background: #fff; border-radius: 14px; box-shadow: 0 6px 20px rgba(30,58,138,.07); }
+        .summary, .rank-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 13px; }
+        .card { padding: 17px; border: 1px solid #e5eaf4; border-radius: 12px; background: linear-gradient(145deg, #fff, #f8faff); }
+        .value { color: #1e3a8a; font-size: 22px; font-weight: 700; }
+        .rank-card { padding: 16px; border: 1px solid #dbeafe; border-radius: 12px; background: #eff6ff; }
+        .rank-card strong { display: block; margin: 8px 0 3px; color: #1e3a8a; font-size: 17px; }
+        .subtext { display: block; margin-bottom: 10px; color: #64748b; font-size: 13px; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; min-width: 850px; border-collapse: collapse; }
+        th, td { padding: 10px 12px; border-bottom: 1px solid #e8edf5; text-align: left; }
+        th { color: #475569; font-size: 13px; }
+        td { font-size: 14px; }
+        .vacio { color: #64748b; }
+        @media (max-width: 640px) {
+            body { padding: 12px; }
+            header { flex-wrap: wrap; }
+            header h1 { font-size: 22px; }
+            .panel { padding: 16px; }
+        }
+    </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
+</head>
+<body>
+    <header>
+        <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo de {{ config.APP_NAME }}">
+        <div>
+            <h1>Estadísticas globales de cajeros</h1>
+            <p>Comparación de todos los negocios activos</p>
+        </div>
+        <a href="{{ url_for('core.panel') }}">Volver al panel</a>
+    </header>
+    <main>
+        {% include "_notificaciones_modal.html" %}
+
+        <section class="panel">
+            <h2>Resumen general</h2>
+            <div class="summary">
+                <article class="card">
+                    <h3>Negocios activos</h3>
+                    <div class="value">{{ clientes|length }}</div>
+                </article>
+                <article class="card">
+                    <h3>Cajeros</h3>
+                    <div class="value">{{ cajeros|length }}</div>
+                </article>
+                <article class="card">
+                    <h3>Ventas de cajeros</h3>
+                    <div class="value">{{ total_ventas|ars }}</div>
+                </article>
+                <article class="card">
+                    <h3>Unidades vendidas</h3>
+                    <div class="value">{{ total_unidades }}</div>
+                </article>
+                <article class="card">
+                    <h3>Diferencias absolutas</h3>
+                    <div class="value">{{ total_diferencias|ars }}</div>
+                </article>
+            </div>
+        </section>
+
+        <section class="panel">
+            <h2>Resumen por negocio</h2>
+            {% if clientes %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Negocio</th><th>Plan</th><th>Clientes</th><th>Cajeros</th><th>Ventas</th><th>Operaciones</th><th>Unidades</th><th>Devoluciones</th><th>Pagos</th><th>Diferencia absoluta</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for negocio in clientes %}
+                                <tr>
+                                    <td>{{ negocio.nombre }}</td>
+                                    <td>{{ negocio.plan|capitalize }}</td>
+                                    <td>{{ negocio.clientes_registrados }}</td>
+                                    <td>{{ negocio.cajeros }}</td>
+                                    <td>{{ negocio.ventas|ars }}</td>
+                                    <td>{{ negocio.cantidad_ventas }}</td>
+                                    <td>{{ negocio.unidades }}</td>
+                                    <td>{{ negocio.devoluciones|ars }}</td>
+                                    <td>{{ negocio.pagos|ars }}</td>
+                                    <td>{{ negocio.diferencia_abs|ars }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="vacio">No hay negocios activos para mostrar.</p>
+            {% endif %}
+        </section>
+
+        <section class="panel">
+            <h2>Mejores resultados globales</h2>
+            <div class="rank-grid">
+                <article class="rank-card">
+                    <h3>Mayores ventas</h3>
+                    {% if ranking_ventas %}
+                        <strong>{{ ranking_ventas[0].nombre }}</strong>
+                        <span class="subtext">{{ ranking_ventas[0].negocio }} · {{ ranking_ventas[0].ventas|ars }}</span>
+                        <a href="{{ url_for('core.seleccionar_tenant', tenant_id=ranking_ventas[0].tenant_id, next='estadisticas', cajero_id=ranking_ventas[0].id) }}">Ver estadísticas diarias</a>
+                    {% else %}
+                        <span class="vacio">Sin ventas registradas</span>
+                    {% endif %}
+                </article>
+                <article class="rank-card">
+                    <h3>Más productos vendidos</h3>
+                    {% if ranking_unidades %}
+                        <strong>{{ ranking_unidades[0].nombre }}</strong>
+                        <span class="subtext">{{ ranking_unidades[0].negocio }} · {{ ranking_unidades[0].unidades }} unidades</span>
+                        <a href="{{ url_for('core.seleccionar_tenant', tenant_id=ranking_unidades[0].tenant_id, next='estadisticas', cajero_id=ranking_unidades[0].id) }}">Ver estadísticas diarias</a>
+                    {% else %}
+                        <span class="vacio">Sin productos vendidos</span>
+                    {% endif %}
+                </article>
+                <article class="rank-card">
+                    <h3>Menor diferencia de caja</h3>
+                    {% if ranking_diferencias %}
+                        <strong>{{ ranking_diferencias[0].nombre }}</strong>
+                        <span class="subtext">{{ ranking_diferencias[0].negocio }} · {{ ranking_diferencias[0].diferencia_abs|ars }} acumulados</span>
+                        <a href="{{ url_for('core.seleccionar_tenant', tenant_id=ranking_diferencias[0].tenant_id, next='estadisticas', cajero_id=ranking_diferencias[0].id) }}">Ver estadísticas diarias</a>
+                    {% else %}
+                        <span class="vacio">Sin cajas cerradas</span>
+                    {% endif %}
+                </article>
+            </div>
+        </section>
+
+        <section class="panel">
+            <h2>Todos los cajeros</h2>
+            {% if cajeros %}
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>Posición por ventas</th><th>Cajero</th><th>Negocio</th><th>Ventas</th><th>Operaciones</th><th>Unidades</th><th>Diferencia absoluta</th><th>Diferencia neta</th><th>Detalle</th></tr>
+                        </thead>
+                        <tbody>
+                            {% for cajero in cajeros %}
+                                <tr>
+                                    <td>{{ loop.index }}</td>
+                                    <td>{{ cajero.nombre }}</td>
+                                    <td>{{ cajero.negocio }}</td>
+                                    <td>{{ cajero.ventas|ars }}</td>
+                                    <td>{{ cajero.cantidad_ventas }}</td>
+                                    <td>{{ cajero.unidades }}</td>
+                                    <td>{{ cajero.diferencia_abs|ars }}</td>
+                                    <td>{{ cajero.diferencia_neta|ars }}</td>
+                                    <td><a href="{{ url_for('core.seleccionar_tenant', tenant_id=cajero.tenant_id, next='estadisticas', cajero_id=cajero.id) }}">Ver día a día</a></td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="vacio">Todavía no hay cajeros asignados en los negocios activos.</p>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

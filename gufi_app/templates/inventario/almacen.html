@@ -1,0 +1,99 @@
+{% extends "inventario/base.html" %}
+
+{% block title %}{{ almacen.nombre }}{% endblock %}
+
+{% block content %}
+    <div class="titulo-pagina">
+        <div>
+            <h2>{{ almacen.nombre }}</h2>
+            <p>{{ almacen.descripcion or "Productos y stock de este almacén." }}</p>
+        </div>
+        <a href="{{ url_for('inventario.dashboard') }}">Volver a almacenes</a>
+    </div>
+
+    <section class="panel">
+        <h3>Productos del almacén</h3>
+        {% if productos %}
+            <div class="tabla-herramientas">
+                <input class="buscador-tabla" type="search" data-table-search="tabla-productos-almacen" placeholder="Buscar productos..." aria-label="Buscar productos en este almacén">
+            </div>
+            <div class="tabla-contenedor">
+                <table id="tabla-productos-almacen">
+                    <thead>
+                        <tr><th>Foto</th><th>Producto</th><th>Precio neto</th><th>Stock</th>{% if current_user.rol in ["admin", "cliente", "administrador"] %}<th>Acciones</th>{% endif %}</tr>
+                    </thead>
+                    <tbody>
+                        {% for item in productos %}
+                            <tr>
+                                <td><img class="miniatura-producto" src="{{ static_image_url(item.producto.imagen) }}" alt="{{ item.producto.nombre }}"></td>
+                                <td>{{ item.producto.nombre }}</td>
+                                <td>{{ item.producto.precio|ars }}</td>
+                                <td>{{ item.cantidad }}</td>
+                                {% if current_user.rol in ["admin", "cliente", "administrador"] %}
+                                    <td>
+                                        <div class="acciones">
+                                            <form method="post" action="{{ url_for('inventario.actualizar_cantidad', almacen_id=almacen.id, producto_id=item.producto_id) }}">
+                                                <input aria-label="Nueva cantidad" name="cantidad" type="number" min="0" value="{{ item.cantidad }}" required>
+                                                <button class="boton-secundario" type="submit">Actualizar</button>
+                                            </form>
+                                            <form method="post" action="{{ url_for('inventario.quitar_producto', almacen_id=almacen.id, producto_id=item.producto_id) }}">
+                                                <button class="boton-secundario" type="submit">Quitar</button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                {% endif %}
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="vacio">Este almacén todavía no tiene productos.</p>
+        {% endif %}
+    </section>
+
+    {% if current_user.rol in ["admin", "cliente", "administrador"] %}
+        <div class="formularios">
+            <section class="panel">
+                <details>
+                    <summary class="boton">+ Crear producto nuevo</summary>
+                    <form method="post" enctype="multipart/form-data" action="{{ url_for('inventario.crear_producto_en_almacen', almacen_id=almacen.id) }}">
+                        <label for="nombre">Nombre</label>
+                        <input id="nombre" name="nombre" maxlength="100" required>
+                        <label for="descripcion">Descripción</label>
+                        <textarea id="descripcion" name="descripcion" maxlength="300"></textarea>
+                        <label for="precio">Precio neto (ARS, sin IVA)</label>
+                        <input id="precio" name="precio" type="number" min="0" step="0.01" required>
+                        <label for="cantidad_nueva">Stock inicial</label>
+                        <input id="cantidad_nueva" name="cantidad" type="number" min="0" value="0" required>
+                        <label for="imagen_archivo">Foto del producto</label>
+                        <input id="imagen_archivo" name="imagen_archivo" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
+                        <small>JPG, PNG o WEBP; máximo 5 MB.</small>
+                        <p><button class="boton" type="submit">Crear producto y agregar al almacén</button></p>
+                    </form>
+                </details>
+            </section>
+
+            <section class="panel">
+                <details>
+                    <summary class="boton-secundario">Agregar producto existente</summary>
+                    {% if productos_disponibles %}
+                        <form method="post" action="{{ url_for('inventario.agregar_producto', almacen_id=almacen.id) }}">
+                            <label for="producto_id">Producto</label>
+                            <select id="producto_id" name="producto_id" required>
+                                {% for producto in productos_disponibles %}
+                                    <option value="{{ producto.id }}">{{ producto.nombre }} — {{ producto.precio|ars }}</option>
+                                {% endfor %}
+                            </select>
+                            <label for="cantidad_existente">Cantidad inicial</label>
+                            <input id="cantidad_existente" name="cantidad" type="number" min="0" value="0" required>
+                            <p><button class="boton" type="submit">Agregar al almacén</button></p>
+                        </form>
+                    {% else %}
+                        <p>Todos los productos existentes ya están asignados a este almacén.</p>
+                    {% endif %}
+                </details>
+            </section>
+        </div>
+    {% endif %}
+{% endblock %}

@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>Dashboard - {{ cliente.nombre }} {{ cliente.apellido }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='table-filter.css') }}">
     <style>
         body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; }
         header { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; align-items: center; }
@@ -19,6 +20,7 @@
         th { background: #e0e7ff; color: #1e3a8a; }
         a { color: #1e3a8a; text-decoration: none; }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>
@@ -27,8 +29,8 @@
             <h1>{{ config.APP_NAME }} - Dashboard de {{ cliente.nombre }} {{ cliente.apellido }}</h1>
         </div>
         <div>
-            <a href="{{ url_for('clientes') }}">Volver a clientes</a> |
-            <a href="{{ url_for('logout') }}">Cerrar sesión</a>
+            <a href="{{ url_for('core.clientes') }}">Volver a clientes</a> |
+            <a href="{{ url_for('core.logout') }}">Cerrar sesión</a>
         </div>
     </header>
     <div class="panel">
@@ -41,20 +43,23 @@
         <div class="totales">
             <div class="total-box total-ventas">
                 <h4>Ventas</h4>
-                <p>$ {{ "%.2f"|format(total_ventas) }}</p>
+                <p>{{ total_ventas|ars }}</p>
             </div>
             <div class="total-box total-devoluciones">
                 <h4>Devoluciones</h4>
-                <p>$ {{ "%.2f"|format(total_devoluciones) }}</p>
+                <p>{{ total_devoluciones|ars }}</p>
             </div>
             <div class="total-box total-pagos">
                 <h4>Pagos</h4>
-                <p>$ {{ "%.2f"|format(total_pagos) }}</p>
+                <p>{{ total_pagos|ars }}</p>
             </div>
         </div>
 
         <h3>Historial de movimientos</h3>
-        <table>
+        <div class="tabla-herramientas">
+            <input class="buscador-tabla" type="search" data-table-search="tabla-movimientos" placeholder="Buscar movimientos..." aria-label="Buscar movimientos">
+        </div>
+        <table id="tabla-movimientos">
             <thead>
                 <tr>
                     <th>Fecha</th>
@@ -65,10 +70,10 @@
             </thead>
             <tbody>
                 {% for m in movimientos %}
-                <tr>
+                <tr data-empty-state>
                     <td>{{ m.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
                     <td>{{ m.tipo|capitalize }}</td>
-                    <td>$ {{ "%.2f"|format(m.monto) }}</td>
+                    <td>{{ m.monto|ars }}</td>
                     <td>{{ m.descripcion }}</td>
                 </tr>
                 {% else %}
@@ -79,5 +84,6 @@
             </tbody>
         </table>
     </div>
+    <script src="{{ url_for('static', filename='table-filter.js') }}" defer></script>
 </body>
 </html>

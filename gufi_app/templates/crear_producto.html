@@ -16,6 +16,7 @@
         .success { color: #16a34a; font-size: 14px; margin-top: 10px; }
         a { color: #1e3a8a; text-decoration: none; }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>
@@ -24,23 +25,22 @@
     </header>
     <div class="panel">
         <h2>Nuevo producto</h2>
-        <form method="POST">
+        <form method="POST" enctype="multipart/form-data">
             <label>Nombre</label>
             <input type="text" name="nombre" required>
             <label>Descripción</label>
             <input type="text" name="descripcion">
-            <label>Precio</label>
+            <label>Precio neto (ARS, sin IVA)</label>
             <input type="number" step="0.01" name="precio" required>
-            <label>Imagen (opcional, nombre de archivo en static)</label>
-            <input type="text" name="imagen" placeholder="producto_generico.png">
+            <label>Elegir foto de esta PC</label>
+            <input type="file" name="imagen_archivo" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
+            <small>JPG, PNG o WEBP, máximo 5 MB. Si no elegís una foto, se usa la imagen genérica.</small>
+            <label>Nombre de una imagen que ya está en static (opcional)</label>
+            <input type="text" name="imagen" placeholder="001.jpg">
             <button type="submit">Crear producto</button>
         </form>
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% for category, message in messages %}
-                <p class="{{ 'error' if category == 'error' else 'success' }}">{{ message }}</p>
-            {% endfor %}
-        {% endwith %}
-        <a href="{{ url_for('productos') }}">Volver al listado</a>
+        {% include "_notificaciones_modal.html" %}
+        <a href="{{ url_for('core.productos') }}">Volver al listado</a>
     </div>
 </body>
 </html>

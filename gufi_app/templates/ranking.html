@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <title>Ranking - {{ config.APP_NAME }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='table-filter.css') }}">
     <style>
         body { font-family: 'Courier New', monospace; background: #0f172a; color: #e0e7ff; padding: 20px; text-align: center; }
         header { max-width: 600px; margin: 0 auto 20px auto; display: flex; justify-content: space-between; }
@@ -14,13 +15,17 @@
         .top2 { color: #cbd5e1; font-weight: bold; }
         .top3 { color: #d97706; font-weight: bold; }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>
         <h2>Ranking - {{ config.APP_NAME }}</h2>
-        <a href="{{ url_for('juego') }}">Volver al juego</a>
+        <a href="{{ url_for('core.juego') }}">Volver al juego</a>
     </header>
-    <table>
+    <div class="tabla-herramientas">
+        <input class="buscador-tabla" type="search" data-table-search="tabla-ranking" placeholder="Buscar en el ranking..." aria-label="Buscar en el ranking">
+    </div>
+    <table id="tabla-ranking">
         <thead>
             <tr>
                 <th>#</th>
@@ -33,16 +38,17 @@
             {% for p in top %}
             <tr class="{{ 'top1' if loop.index == 1 else 'top2' if loop.index == 2 else 'top3' if loop.index == 3 else '' }}">
                 <td>{{ loop.index }}</td>
-                <td>{{ p.usuario.username }}</td>
+                <td>{{ p.username }}</td>
                 <td>{{ p.puntaje }}</td>
                 <td>{{ p.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
             </tr>
             {% else %}
-            <tr>
+            <tr data-empty-state>
                 <td colspan="4">No hay puntajes registrados aún.</td>
             </tr>
             {% endfor %}
         </tbody>
     </table>
+    <script src="{{ url_for('static', filename='table-filter.js') }}" defer></script>
 </body>
 </html>

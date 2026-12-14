@@ -16,6 +16,7 @@
         .success { color: #16a34a; font-size: 14px; margin-top: 10px; }
         a { color: #1e3a8a; text-decoration: none; }
     </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
     <header>
@@ -30,15 +31,13 @@
             <label>Logo (nombre de archivo en static)</label>
             <input type="text" name="logo" value="{{ config_cliente.logo }}">
             <label>Color primario</label>
-            <input type="color" name="color_primario" value="{{ config_cliente.color_primario }}">
+            <input type="color" name="color_primario" value="{{ app_primary_color }}">
+            <small>Este color se aplicará automáticamente a títulos, botones y acentos de la página.</small>
+            <div class="vista-previa-color">Vista previa del color seleccionado</div>
             <button type="submit">Guardar configuración</button>
         </form>
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% for category, message in messages %}
-                <p class="{{ 'error' if category == 'error' else 'success' }}">{{ message }}</p>
-            {% endfor %}
-        {% endwith %}
-        <a href="{{ url_for('usuarios') }}">Volver a usuarios</a>
+        {% include "_notificaciones_modal.html" %}
+        <a href="{{ url_for('core.usuarios') }}">Volver a usuarios</a>
     </div>
 </body>
 </html>

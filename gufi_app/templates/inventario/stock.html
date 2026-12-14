@@ -1,0 +1,35 @@
+{% extends "inventario/base.html" %}
+
+{% block title %}Stock{% endblock %}
+
+{% block content %}
+    <section class="panel">
+        <div class="titulo-pagina">
+            <h2>Stock por almacén</h2>
+            <a href="{{ url_for('inventario.dashboard') }}">Ver almacenes</a>
+        </div>
+        {% if productos %}
+            <div class="tabla-herramientas">
+                <input class="buscador-tabla" type="search" data-table-search="tabla-stock" placeholder="Buscar productos..." aria-label="Buscar productos en stock">
+            </div>
+            <div class="tabla-contenedor">
+                <table id="tabla-stock">
+                    <thead><tr><th>Foto</th><th>Producto</th><th>Almacén</th><th>Cantidad</th><th>Precio neto</th></tr></thead>
+                    <tbody>
+                        {% for item in productos %}
+                            <tr>
+                                <td><img class="miniatura-producto" src="{{ static_image_url(item.producto.imagen) }}" alt="{{ item.producto.nombre }}"></td>
+                                <td>{{ item.producto.nombre }}</td>
+                                <td><a href="{{ url_for('inventario.detalle_almacen', almacen_id=item.almacen_id) }}">{{ item.almacen.nombre }}</a></td>
+                                <td>{{ item.cantidad }}</td>
+                                <td>{{ item.producto.precio|ars }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="vacio">Todavía no hay productos asignados a almacenes.</p>
+        {% endif %}
+    </section>
+{% endblock %}
