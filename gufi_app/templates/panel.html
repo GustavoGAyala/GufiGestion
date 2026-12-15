@@ -118,7 +118,11 @@
             padding: 20px;
             border-radius: 12px;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-            height: fit-content;
+            position: sticky;
+            top: 20px;
+            align-self: flex-start;
+            max-height: calc(100vh - 40px);
+            overflow-y: auto;
         }
 
         .menu-lateral h3 {
@@ -302,6 +306,9 @@
             }
             .menu-lateral {
                 flex: 1;
+                position: static;
+                max-height: none;
+                overflow: visible;
             }
         }
     </style>
@@ -359,7 +366,7 @@
 
             {% if user.rol == 'admin' %}
                 {% if not tenant_activo %}
-                    <a href="#selector-cliente">Almacenes (seleccioná un cliente)</a>
+                    <a href="{{ url_for('core.panel') }}">Volver al Home</a>
                 {% endif %}
             {% endif %}
 
@@ -384,7 +391,16 @@
                 <a href="{{ url_for('core.juego') }}">Jugar un recreo retro</a>
                 <a href="{{ url_for('core.ranking') }}">Ver ranking del juego</a>
             {% elif user.rol == 'administrador' %}
-                <a href="{{ url_for('core.usuarios') }}">Gestionar usuarios</a>
+                {% if user.puede_crear_cajeros %}
+                    <a href="{{ url_for('core.usuarios') }}">Gestionar usuarios</a>
+                {% endif %}
+                {% if user.puede_crear_productos %}
+                    <a href="{{ url_for('core.productos') }}">Gestionar productos</a>
+                {% endif %}
+                {% if user.puede_operar_caja %}
+                    <a href="{{ url_for('core.punto_de_venta') }}">Punto de venta</a>
+                    <a href="{{ url_for('core.cajas') }}">Mi caja</a>
+                {% endif %}
             {% elif user.rol == 'cajero' %}
                 {% if plan == 'inventario' %}
                     <a href="{{ url_for('core.punto_de_venta') }}">Punto de venta</a>
@@ -396,7 +412,7 @@
                 <a href="{{ url_for('core.ranking') }}">Ver ranking del juego</a>
             {% endif %}
 
-            {% if plan == 'inventario' and (user.rol != 'admin' or tenant_activo) %}
+            {% if plan == 'inventario' and (user.rol != 'admin' or tenant_activo) and (user.rol != 'administrador' or user.puede_gestionar_stock) %}
                 <a href="{{ url_for('inventario.dashboard') }}">Almacenes</a>
             {% endif %}
         </div>

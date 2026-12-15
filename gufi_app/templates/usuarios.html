@@ -16,10 +16,12 @@
         a { color: #1e3a8a; text-decoration: none; }
         .btn { display: inline-block; padding: 10px 20px; background: #1e3a8a; color: white; border-radius: 8px; text-decoration: none; margin-top: 20px; }
         .btn:hover { background: #152c66; }
+        .avatar-usuario { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; vertical-align: middle; }
     </style>
     <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
+    {% include "_menu_sistema.html" %}
     <header>
         <div>
             <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo">
@@ -40,7 +42,8 @@
             <thead>
                 <tr>
                     <th>ID</th>
-                    <th>Usuario</th>
+                    <th>Cuenta</th>
+                    <th>Contacto</th>
                     <th>Rol</th>
                     <th>Activo</th>
                     <th>Acciones</th>
@@ -50,21 +53,32 @@
                 {% for u in usuarios %}
                 <tr>
                     <td>{{ u.id }}</td>
-                    <td>{{ u.username }}</td>
+                    <td>
+                        <img class="avatar-usuario" src="{{ static_image_url(u.avatar) }}" alt="Avatar de {{ u.username }}">
+                        {{ ((u.nombre or '') ~ ' ' ~ (u.apellido or ''))|trim or u.username }}
+                        <small style="display:block;color:#64748b">{{ u.username }}</small>
+                    </td>
+                    <td>{{ u.email or '—' }}{% if u.telefono %}<small style="display:block;color:#64748b">{{ u.telefono }}</small>{% endif %}</td>
                     <td>{{ u.rol }}</td>
                     <td>{{ 'Sí' if u.activo else 'No' }}</td>
                     <td>
-                        {% if user.rol == 'admin' and u.rol == 'cliente' %}
-                            <a href="{{ url_for('core.configurar_cliente', usuario_id=u.id) }}">Configurar</a>
+                        {% if user.rol == 'admin' and u.rol != 'admin' %}
+                            <a href="{{ url_for('core.editar_usuario', usuario_id=u.id) }}">Editar cuenta</a>
+                        {% elif user.rol == 'cliente' and u.tenant_id == user.id and u.rol in ['cajero', 'administrador'] %}
+                            <a href="{{ url_for('core.editar_usuario', usuario_id=u.id) }}">Editar cuenta</a>
+                        {% elif user.rol == 'administrador' and user.puede_crear_cajeros and u.tenant_id == user.tenant_id and u.rol == 'cajero' %}
+                            <a href="{{ url_for('core.editar_usuario', usuario_id=u.id) }}">Editar cuenta</a>
                         {% endif %}
                     </td>
                 </tr>
                 {% else %}
-                <tr data-empty-state><td colspan="5">No hay usuarios para mostrar.</td></tr>
+                <tr data-empty-state><td colspan="6">No hay usuarios para mostrar.</td></tr>
                 {% endfor %}
             </tbody>
         </table>
+        {% if user.rol in ['admin', 'cliente'] or (user.rol == 'administrador' and user.puede_crear_cajeros) %}
         <a href="{{ url_for('core.crear_usuario') }}" class="btn">+ Crear nuevo usuario</a>
+        {% endif %}
     </div>
     <script src="{{ url_for('static', filename='table-filter.js') }}" defer></script>
 </body>

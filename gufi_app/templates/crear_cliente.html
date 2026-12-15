@@ -15,6 +15,17 @@
         .error { color: #dc2626; font-size: 14px; margin-top: 10px; }
         .success { color: #16a34a; font-size: 14px; margin-top: 10px; }
         a { color: #1e3a8a; text-decoration: none; }
+        .selector-avatares { margin: 18px 0; padding: 12px; border: 1px solid #dbe2ea; border-radius: 10px; }
+        .selector-avatares legend { padding: 0 6px; font-weight: bold; }
+        .opciones-avatar-cliente { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+        .avatar-opcion-cliente { display: grid; justify-items: center; gap: 3px; padding: 6px; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
+        .avatar-opcion-cliente:has(input:checked) { border-color: #1e3a8a; background: #eff6ff; }
+        .avatar-opcion-cliente input { width: auto; margin: 0; padding: 0; }
+        .avatar-opcion-cliente img { width: 42px; height: 42px; }
+        @media (max-width: 520px) {
+            body { padding: 12px; }
+            .panel { padding: 20px; }
+        }
     </style>
     <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
@@ -36,6 +47,17 @@
             <input type="text" name="direccion">
             <label>Empresa</label>
             <input type="text" name="empresa">
+            <fieldset class="selector-avatares">
+                <legend>Avatar del cliente</legend>
+                <div class="opciones-avatar-cliente">
+                    {% for avatar in avatares %}
+                    <label class="avatar-opcion-cliente" title="{{ nombres_avatares[avatar] }}">
+                        <input type="radio" name="avatar" value="{{ avatar }}" aria-label="{{ nombres_avatares[avatar] }}" {% if avatar == 'avatars/avatar_unisex.svg' %}checked{% endif %}>
+                        <img src="{{ url_for('static', filename=avatar) }}" alt="">
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
             <button type="submit">Crear cliente</button>
         </form>
         {% include "_notificaciones_modal.html" %}

@@ -174,9 +174,13 @@ def test_todas_las_rutas_get_de_core_e_inventario(
             assert b"Estad\xc3\xadsticas globales" in response.data
             assert b"Estad\xc3\xadsticas de este negocio" not in response.data
             assert b'id="selector-cliente"' in response.data
-            assert b"Almacenes (seleccion" in response.data
+            assert b"Volver al Home" in response.data
         if path in rutas_con_tabla:
-            assert b"data-table-search" in response.data, path
+            if path == "/productos":
+                assert b'id="buscar-productos"' in response.data
+                assert b'id="pagina-siguiente"' in response.data
+            else:
+                assert b"data-table-search" in response.data, path
 
 
 def test_ranking_muestra_puntajes_y_nombres(authenticated_client):
@@ -1223,11 +1227,21 @@ def test_rutas_post_de_inventario(authenticated_client, monkeypatch):
 
     response = client.post(
         "/inventario/almacenes/nuevo",
-        data={"nombre": "Depósito", "descripcion": "Segundo almacén"},
+        data={
+            "nombre": "Depósito",
+            "descripcion": "Segundo almacén",
+            "avatar": "avatars/avatar_persona.svg",
+            "color": "#c08000",
+        },
         follow_redirects=True,
     )
     assert response.status_code == 200
     assert "Depósito" in response.get_data(as_text=True)
+    assert "--color-almacen: #c08000" in response.get_data(as_text=True)
+    with client.application.app_context():
+        almacen_creado = db.session.query(Almacen).filter_by(nombre="Depósito").one()
+        assert almacen_creado.avatar == "avatars/avatar_persona.svg"
+        assert almacen_creado.color == "#c08000"
 
     response = client.post(
         f"/inventario/almacenes/{ids['almacen']}/productos/agregar",
@@ -1459,3 +1473,480 @@ def test_plan_inventario_limita_a_dos_almacenes(authenticated_client, monkeypatc
     assert client.get("/inventario/almacenes/nuevo").status_code == 302
     with client.application.app_context():
         assert db.session.query(Almacen).count() == 2
+
+
+def test_crear_usuario_guarda_avatar_o_imagen_personalizada(
+    authenticated_client, monkeypatch
+):
+    client, ids = authenticated_client
+    import gufi_app.core.routes as core_routes
+
+    monkeypatch.setattr(core_routes, "get_db_session", lambda: db.session)
+    ingresar_como_cliente(client, monkeypatch)
+
+    response = client.get("/usuarios/crear")
+    assert b"Cliente especial" not in response.data
+    assert b'<select id="avatar" name="avatar">' in response.data
+    assert b"Avatar 1" in response.data
+    assert b"avatars/avatar5.jpg" in response.data
+    assert b'id="permisos-administrador" hidden disabled' in response.data
+
+    response = client.post(
+        "/usuarios/crear",
+        data={
+            "username": "usuario-avatar-persona",
+            "password": "clave-avatar",
+            "rol": "cajero",
+            "avatar": "avatars/avatar_persona.svg",
+        },
+    )
+    assert response.status_code == 302
+
+    response = client.post(
+        "/usuarios/crear",
+        data={
+            "username": "usuario-avatar-foto",
+            "password": "clave-avatar",
+            "rol": "cajero",
+            "avatar": "avatars/avatar_unisex.svg",
+            "avatar_archivo": (BytesIO(b"imagen de prueba"), "perfil.png"),
+        },
+    )
+    assert response.status_code == 302
+
+    response = client.post(
+        "/usuarios/crear",
+        data={
+            "username": "usuario-avatar-jpg",
+            "password": "clave-avatar",
+            "rol": "cajero",
+            "avatar": "avatars/avatar2.jpg",
+        },
+    )
+    assert response.status_code == 302
+
+    with client.application.app_context():
+        usuario_dorado = Usuario.query.filter_by(
+            username="usuario-avatar-persona"
+        ).one()
+        usuario_foto = Usuario.query.filter_by(username="usuario-avatar-foto").one()
+        usuario_jpg = Usuario.query.filter_by(username="usuario-avatar-jpg").one()
+        assert usuario_dorado.avatar == "avatars/avatar_persona.svg"
+        assert usuario_foto.avatar.startswith("uploads/avatars/")
+        assert usuario_jpg.avatar == "avatars/avatar2.jpg"
+        assert Path(client.application.static_folder, usuario_foto.avatar).is_file()
+        assert usuario_foto.tenant_id == ids["tenant"]
+
+    response = client.post(
+        "/usuarios/crear",
+        data={
+            "username": "usuario-no-especial",
+            "password": "clave-avatar",
+            "rol": "cajero",
+            "avatar": "avatars/avatar_dorado.svg",
+        },
+        follow_redirects=True,
+    )
+    assert "Seleccioná uno de los avatares disponibles." in response.get_data(
+        as_text=True
+    )
+
+
+def test_editar_cuenta_guarda_perfil_y_aplica_permisos(
+    authenticated_client, monkeypatch
+):
+    client, ids = authenticated_client
+    import gufi_app.core.routes as core_routes
+
+    monkeypatch.setattr(core_routes, "get_db_session", lambda: db.session)
+    monkeypatch.setattr(core_routes, "init_cliente_db", lambda tenant_id: None)
+    ingresar_como_cliente(client, monkeypatch)
+
+    response = client.post(
+        "/usuarios/crear",
+        data={
+            "username": "admin-negocio-editar",
+            "password": "clave-admin",
+            "rol": "administrador",
+        },
+    )
+    assert response.status_code == 302
+    with client.application.app_context():
+        usuario = Usuario.query.filter_by(username="admin-negocio-editar").one()
+        usuario_id = usuario.id
+
+    response = client.get(f"/usuarios/{usuario_id}/editar")
+    assert response.status_code == 200
+    assert b"Permisos del administrador del negocio" in response.data
+    response = client.post(
+        f"/usuarios/{usuario_id}/editar",
+        data={
+            "username": "admin-negocio-editado",
+            "nombre": "Nombre",
+            "apellido": "Apellido",
+            "email": "admin@example.com",
+            "telefono": "555-0101",
+            "legajo": "ERP-01",
+            "avatar": "avatars/avatar4.jpg",
+            "activo": "1",
+            "permisos_configurados": "1",
+            "puede_crear_productos": "1",
+        },
+    )
+    assert response.status_code == 302
+
+    with client.application.app_context():
+        usuario = db.session.get(Usuario, usuario_id)
+        assert usuario.nombre == "Nombre"
+        assert usuario.apellido == "Apellido"
+        assert usuario.email == "admin@example.com"
+        assert usuario.telefono == "555-0101"
+        assert usuario.legajo == "ERP-01"
+        assert usuario.avatar == "avatars/avatar4.jpg"
+        assert usuario.check_password("clave-admin")
+        assert usuario.puede_crear_productos
+        assert not usuario.puede_operar_caja
+        assert not usuario.puede_gestionar_stock
+        assert not usuario.puede_crear_cajeros
+
+    client.get("/logout")
+    response = client.post(
+        "/login",
+        data={"username": "admin-negocio-editado", "password": "clave-admin"},
+    )
+    assert response.status_code == 302
+    assert client.get("/productos/crear").status_code == 200
+    assert client.get("/punto-de-venta").status_code == 302
+    assert (
+        client.post(
+            "/usuarios/crear",
+            data={
+                "username": "cajero-sin-permiso",
+                "password": "clave",
+                "rol": "cajero",
+            },
+        ).status_code
+        == 302
+    )
+    assert (
+        client.post(
+            f"/inventario/almacenes/{ids['almacen']}/productos/"
+            f"{ids['producto']}/cantidad",
+            data={"cantidad": "2"},
+        ).status_code
+        == 302
+    )
+    with client.application.app_context():
+        assert Usuario.query.filter_by(username="cajero-sin-permiso").first() is None
+
+
+def test_administrador_con_permiso_completo_puede_abrir_caja(
+    authenticated_client, monkeypatch
+):
+    client, _ = authenticated_client
+    import gufi_app.core.routes as core_routes
+
+    monkeypatch.setattr(core_routes, "get_db_session", lambda: db.session)
+    monkeypatch.setattr(core_routes, "init_cliente_db", lambda tenant_id: None)
+    ingresar_como_cliente(client, monkeypatch)
+    response = client.post(
+        "/usuarios/crear",
+        data={
+            "username": "admin-caja",
+            "password": "clave-caja",
+            "rol": "administrador",
+        },
+    )
+    assert response.status_code == 302
+    with client.application.app_context():
+        usuario = Usuario.query.filter_by(username="admin-caja").one()
+        usuario_id = usuario.id
+
+    client.get("/logout")
+    response = client.post(
+        "/login",
+        data={"username": "admin-caja", "password": "clave-caja"},
+    )
+    assert response.status_code == 302
+    assert client.get("/cajas").status_code == 200
+    response = client.post(
+        "/cajas/abrir",
+        data={
+            "cajero_id": str(usuario_id),
+            "cajero_password": "clave-caja",
+            "monto_inicial": "0",
+        },
+    )
+    assert response.status_code == 302
+    assert client.get("/punto-de-venta").status_code == 200
+
+
+def test_crear_negocio_con_data_demo_ejecuta_cargador(
+    authenticated_client, monkeypatch
+):
+    client, _ = authenticated_client
+    import gufi_app.demo_data as demo_data
+
+    cargas = []
+    monkeypatch.setattr(demo_data, "cargar_datos_demo_cliente", cargas.append)
+    response = client.post(
+        "/usuarios/crear",
+        data={
+            "username": "negocio-con-demo",
+            "password": "clave-demo",
+            "rol": "cliente",
+            "plan": "inventario",
+            "data_demo": "1",
+        },
+    )
+    assert response.status_code == 302
+    with client.application.app_context():
+        negocio = Usuario.query.filter_by(username="negocio-con-demo").one()
+        assert cargas == [negocio.id]
+
+
+def test_marca_se_configura_al_crear_y_editar_el_negocio(authenticated_client):
+    client, _ = authenticated_client
+    response = client.post(
+        "/usuarios/crear",
+        data={
+            "username": "negocio-marca",
+            "password": "clave-marca",
+            "rol": "cliente",
+            "plan": "inventario",
+            "nombre_app": "Almacén Norte",
+            "logo": "logos/norte.png",
+            "color_primario": "#206040",
+        },
+    )
+    assert response.status_code == 302
+    with client.application.app_context():
+        negocio = Usuario.query.filter_by(username="negocio-marca").one()
+        negocio_id = negocio.id
+        marca = db.session.get(ConfiguracionCliente, negocio_id)
+        assert marca.nombre_app == "Almacén Norte"
+        assert marca.logo == "logos/norte.png"
+        assert marca.color_primario == "#206040"
+
+    response = client.get(f"/usuarios/{negocio_id}/editar")
+    assert response.status_code == 200
+    assert b'id="marca-negocio"' in response.data
+    assert b'value="logos/norte.png"' in response.data
+    response = client.post(
+        f"/usuarios/{negocio_id}/editar",
+        data={
+            "username": "negocio-marca",
+            "nombre_app": "Almacén Sur",
+            "logo": "logos/sur.png",
+            "color_primario": "#604020",
+            "avatar": "avatars/avatar_unisex.svg",
+            "activo": "1",
+        },
+    )
+    assert response.status_code == 302
+    with client.application.app_context():
+        marca = db.session.get(ConfiguracionCliente, negocio_id)
+        assert marca.nombre_app == "Almacén Sur"
+        assert marca.logo == "logos/sur.png"
+        assert marca.color_primario == "#604020"
+
+
+def test_navegacion_persistente_y_enlace_home_global(authenticated_client):
+    client, _ = authenticated_client
+    response = client.get("/panel")
+    assert response.status_code == 200
+    assert b"Volver al Home" in response.data
+    assert b"Almacenes (seleccion" not in response.data
+
+    response = client.get("/productos")
+    assert response.status_code == 200
+    assert b"data-gufi-menu-toggle" in response.data
+    assert b"Inicio / Home" in response.data
+
+
+def test_lista_productos_muestra_paginacion_de_diez(authenticated_client):
+    client, _ = authenticated_client
+    with client.application.app_context():
+        db.session.add_all(
+            [
+                Producto(nombre=f"Producto paginado {indice}", precio=10)
+                for indice in range(9)
+            ]
+        )
+        db.session.commit()
+
+    response = client.get("/productos")
+    assert response.status_code == 200
+    assert "Página 1 de 2 · 12 productos".encode() in response.data
+
+
+def test_pos_autoriza_sobreventa_y_calcula_descuento_sin_iva(
+    authenticated_client, monkeypatch
+):
+    client, ids = authenticated_client
+    ingresar_como_cliente(client, monkeypatch)
+    with client.application.app_context():
+        db.session.add(
+            ProductoAlmacen(
+                almacen_id=ids["almacen"],
+                producto_id=ids["producto_disponible"],
+                cantidad=0,
+            )
+        )
+        db.session.commit()
+
+    response = client.post(
+        "/cajas/abrir",
+        data={
+            "cajero_id": ids["tenant"],
+            "cajero_password": "clave-segura",
+            "monto_inicial": "1000",
+        },
+    )
+    assert response.status_code == 302
+
+    response = client.get("/punto-de-venta")
+    assert response.status_code == 200
+    assert b'data-stock="0"' in response.data
+    assert b"(stock: 0, Principal)" not in response.data
+
+    items = [
+        {
+            "producto_id": ids["producto"],
+            "almacen_id": ids["almacen"],
+            "cantidad": 5,
+        }
+    ]
+    response = client.post(
+        "/punto-de-venta/registrar",
+        data={
+            "cliente_id": ids["cliente"],
+            "items_json": json.dumps(items),
+            "efectivo_entregado": "450",
+            "debito": "0",
+            "descuento_porcentaje": "10",
+            "descuento_fijo": "0",
+            "incluir_iva": "0",
+        },
+        follow_redirects=True,
+    )
+    assert b"Se requiere la clave v\xc3\xa1lida" in response.data
+    with client.application.app_context():
+        assert db.session.query(VentaPOS).count() == 0
+
+    response = client.post(
+        "/punto-de-venta/registrar",
+        data={
+            "cliente_id": ids["cliente"],
+            "items_json": json.dumps(items),
+            "efectivo_entregado": "450",
+            "debito": "0",
+            "descuento_porcentaje": "10",
+            "descuento_fijo": "0",
+            "incluir_iva": "0",
+            "supervisor_password": "clave-incorrecta",
+        },
+        follow_redirects=True,
+    )
+    assert b"Se requiere la clave v\xc3\xa1lida" in response.data
+    with client.application.app_context():
+        assert db.session.query(VentaPOS).count() == 0
+
+    response = client.post(
+        "/punto-de-venta/registrar",
+        data={
+            "cliente_id": ids["cliente"],
+            "items_json": json.dumps(items),
+            "efectivo_entregado": "450",
+            "debito": "0",
+            "descuento_porcentaje": "10",
+            "descuento_fijo": "0",
+            "incluir_iva": "0",
+            "supervisor_password": "clave-segura",
+        },
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    with client.application.app_context():
+        venta = db.session.query(VentaPOS).one()
+        assert venta.subtotal == 500
+        assert venta.descuento == 50
+        assert venta.iva_porcentaje == 0
+        assert venta.iva == 0
+        assert venta.total == 450
+        assert (
+            db.session.query(ProductoAlmacen)
+            .filter_by(almacen_id=ids["almacen"], producto_id=ids["producto"])
+            .one()
+            .cantidad
+            == -1
+        )
+
+
+def test_pos_aplica_descuento_fijo_antes_del_iva(authenticated_client, monkeypatch):
+    client, ids = authenticated_client
+    ingresar_como_cliente(client, monkeypatch)
+    response = client.post(
+        "/cajas/abrir",
+        data={
+            "cajero_id": ids["tenant"],
+            "cajero_password": "clave-segura",
+            "monto_inicial": "1000",
+        },
+    )
+    assert response.status_code == 302
+    response = client.get("/punto-de-venta")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    cliente_select = html.split('<select id="clienteId"', 1)[1].split("</select>", 1)[0]
+    assert "selected" in cliente_select
+    assert "Consumidor final" in cliente_select
+    assert html.index('<select id="clienteId"') < html.index(
+        '<label for="almacenSelect">'
+    )
+
+    items = [
+        {
+            "producto_id": ids["producto"],
+            "almacen_id": ids["almacen"],
+            "cantidad": 2,
+        }
+    ]
+    response = client.post(
+        "/punto-de-venta/registrar",
+        data={
+            "cliente_id": ids["cliente"],
+            "items_json": json.dumps(items),
+            "efectivo_entregado": "223.85",
+            "debito": "0",
+            "descuento_porcentaje": "0",
+            "descuento_fijo": "15",
+            "incluir_iva": "1",
+        },
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    with client.application.app_context():
+        venta = db.session.query(VentaPOS).one()
+        assert venta.subtotal == 200
+        assert venta.descuento == 15
+        assert venta.iva_porcentaje == 21
+        assert venta.iva == 38.85
+        assert venta.total == 223.85
+
+
+def test_crear_cliente_permite_elegir_avatar(authenticated_client):
+    client, _ = authenticated_client
+    response = client.post(
+        "/clientes/crear",
+        data={
+            "nombre": "Marta",
+            "apellido": "Avatar",
+            "cuit": "20999999998",
+            "avatar": "avatars/avatar_dorado.svg",
+        },
+    )
+    assert response.status_code == 302
+    with client.application.app_context():
+        cliente = Cliente.query.filter_by(cuit="20999999998").one()
+        assert cliente.avatar == "avatars/avatar_dorado.svg"

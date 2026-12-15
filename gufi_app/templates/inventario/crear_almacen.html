@@ -13,6 +13,21 @@
             <input id="nombre" name="nombre" maxlength="100" required>
             <label for="descripcion">Descripción</label>
             <textarea id="descripcion" name="descripcion" maxlength="300"></textarea>
+            <fieldset class="selector-avatares-almacen">
+                <legend>Avatar del almacén</legend>
+                <div class="opciones-avatar-almacen">
+                    {% for avatar in avatares %}
+                    <label class="opcion-avatar-almacen" title="{{ nombres_avatares[avatar] }}">
+                        <input type="radio" name="avatar" value="{{ avatar }}" aria-label="{{ nombres_avatares[avatar] }}" {% if avatar == avatar_predeterminado %}checked{% endif %}>
+                        <img src="{{ url_for('static', filename=avatar) }}" alt="">
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <label class="selector-color-almacen" for="color">
+                Color del almacén
+                <input id="color" name="color" type="color" value="#1e3a8a" required>
+            </label>
             <p><button class="boton" type="submit">Guardar almacén</button></p>
         </form>
     </section>

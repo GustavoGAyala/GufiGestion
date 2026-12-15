@@ -2,7 +2,8 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="{{ app_primary_color }}">
     <title>{% block title %}Inventario{% endblock %} - {{ config.APP_NAME }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='table-filter.css') }}">
     <style>
@@ -84,7 +85,19 @@
             gap: 16px;
         }
         .tarjeta-almacen { display: block; color: var(--texto); }
-        .tarjeta-almacen h3 { margin: 0 0 8px; color: var(--primario); }
+        .tarjeta-almacen { border-top: 4px solid var(--color-almacen, var(--primario)); }
+        .tarjeta-almacen h3 { margin: 0 0 8px; color: var(--color-almacen, var(--primario)) !important; }
+        .encabezado-almacen { display: flex; align-items: center; gap: 12px; }
+        .almacen-avatar { width: 48px; height: 48px; object-fit: contain; }
+        .selector-avatares-almacen { margin: 18px 0; padding: 12px; border: 1px solid var(--borde); border-radius: 10px; }
+        .selector-avatares-almacen legend { padding: 0 6px; font-weight: bold; }
+        .opciones-avatar-almacen { display: flex; flex-wrap: wrap; gap: 8px; }
+        .opcion-avatar-almacen { display: grid; justify-items: center; gap: 4px; padding: 6px; border: 1px solid transparent; border-radius: 9px; cursor: pointer; }
+        .opcion-avatar-almacen:has(input:checked) { border-color: var(--primario); background: #eff6ff; }
+        .opcion-avatar-almacen input { width: auto; margin: 0; padding: 0; }
+        .opcion-avatar-almacen img { width: 40px; height: 40px; }
+        .selector-color-almacen { display: flex; align-items: center; gap: 12px; }
+        .selector-color-almacen input { width: 76px; height: 44px; padding: 4px; }
         .contador { color: #64748b; font-weight: bold; }
         .miniatura-producto { width: 48px; height: 48px; object-fit: cover; border-radius: 7px; background: #e0e7ff; }
         .formularios {
@@ -113,12 +126,61 @@
         details > summary { cursor: pointer; }
         details > summary::-webkit-details-marker { display: none; }
         @media (max-width: 680px) {
-            body { padding: 12px; }
-            .encabezado { align-items: flex-start; flex-wrap: wrap; padding: 16px; }
-            .logo { width: 56px; height: 56px; }
-            .sesion { width: 100%; justify-content: space-between; }
-            .titulo-pagina { align-items: flex-start; flex-direction: column; }
-            .tabla-contenedor { overflow-x: auto; }
+            body {
+                min-height: 100vh;
+                min-height: 100dvh;
+                padding: 0;
+            }
+            .encabezado {
+                align-items: center;
+                flex-wrap: wrap;
+                gap: 12px;
+                margin-bottom: 0;
+                padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 14px;
+                border-radius: 0 0 18px 18px;
+            }
+            .logo { width: 48px; height: 48px; }
+            .marca { min-width: 0; }
+            .marca h1 { font-size: 20px; overflow-wrap: anywhere; }
+            .marca p { font-size: 14px; }
+            .sesion {
+                width: 100%;
+                justify-content: space-between;
+                gap: 8px;
+            }
+            .rol { padding: 8px 10px; font-size: 13px; }
+            .contenedor {
+                width: 100%;
+                padding: 14px 14px calc(24px + env(safe-area-inset-bottom, 0px));
+            }
+            .navegacion {
+                flex-wrap: nowrap;
+                gap: 8px;
+                margin: 0 -14px 16px;
+                padding: 0 14px 4px;
+                overflow-x: auto;
+                overscroll-behavior-x: contain;
+                scrollbar-width: none;
+            }
+            .navegacion::-webkit-scrollbar { display: none; }
+            .navegacion a { flex: 0 0 auto; min-height: 44px; }
+            .tarjeta, .panel { padding: 16px; border-radius: 12px; }
+            .titulo-pagina { align-items: flex-start; flex-direction: column; gap: 10px; }
+            .titulo-pagina h2 { font-size: 22px; }
+            .rejilla, .formularios { grid-template-columns: minmax(0, 1fr); }
+            input, select, textarea { min-height: 44px; font-size: 16px; }
+            textarea { min-height: 100px; }
+            .boton, .boton-secundario, details > summary { min-height: 44px; }
+            .tabla-contenedor {
+                max-width: 100%;
+                overflow-x: auto;
+                overscroll-behavior-x: contain;
+                -webkit-overflow-scrolling: touch;
+            }
+            .tabla-contenedor table { min-width: 560px; }
+            th, td { padding: 10px; }
+            .acciones { flex-wrap: wrap; }
+            .vacio { padding: 20px 10px; }
         }
     </style>
     <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>

@@ -1,0 +1,58 @@
+{% if current_user.is_authenticated and request.endpoint != 'core.panel' %}
+<style>
+    .gufi-menu-fijo { position: fixed; z-index: 900; left: 14px; bottom: 14px; font-family: Arial, sans-serif; }
+    .gufi-menu-fijo button { min-height: 46px; padding: 10px 16px; border: 0; border-radius: 12px; background: {{ app_primary_color }}; color: #fff; box-shadow: 0 5px 18px rgba(15, 23, 42, .25); font: inherit; font-weight: 700; cursor: pointer; }
+    .gufi-menu-fijo nav { position: absolute; left: 0; bottom: 56px; width: min(260px, calc(100vw - 28px)); max-height: min(70vh, 560px); overflow-y: auto; padding: 10px; border: 1px solid #dbe2ea; border-radius: 14px; background: #fff; box-shadow: 0 12px 32px rgba(15, 23, 42, .22); }
+    .gufi-menu-fijo nav[hidden] { display: none; }
+    .gufi-menu-fijo a { display: block; padding: 11px 12px; border-radius: 8px; color: #1e3a8a; font-weight: 700; text-decoration: none; }
+    .gufi-menu-fijo a:hover, .gufi-menu-fijo a:focus-visible { background: #eff6ff; outline: none; }
+    .gufi-menu-fijo .gufi-menu-salida { margin-top: 6px; border-top: 1px solid #e2e8f0; color: #475569; }
+</style>
+<div class="gufi-menu-fijo">
+    <button type="button" aria-controls="gufi-menu-enlaces" aria-expanded="false" data-gufi-menu-toggle>Panel</button>
+    <nav id="gufi-menu-enlaces" aria-label="Navegación del sistema" hidden>
+        <a href="{{ url_for('core.panel') }}">Inicio / Home</a>
+        {% if current_user.rol in ['admin', 'cliente'] or (current_user.rol == 'administrador' and current_user.puede_crear_cajeros) %}
+        <a href="{{ url_for('core.usuarios') }}">Usuarios</a>
+        {% endif %}
+        {% if current_user.rol in ['admin', 'cliente', 'cajero'] %}
+        <a href="{{ url_for('core.clientes') }}">Clientes</a>
+        {% endif %}
+        {% if current_user.rol in ['admin', 'cliente', 'cajero'] or (current_user.rol == 'administrador' and (current_user.puede_crear_productos or current_user.puede_operar_caja)) %}
+        <a href="{{ url_for('core.productos') }}">Productos</a>
+        {% endif %}
+        {% if app_plan == 'inventario' and tenant_id and current_user.rol in ['admin', 'cliente', 'cajero'] %}
+        <a href="{{ url_for('core.punto_de_venta') }}">Punto de venta</a>
+        <a href="{{ url_for('core.cajas') }}">Cajas</a>
+        {% elif app_plan == 'inventario' and current_user.rol == 'administrador' and current_user.puede_operar_caja %}
+        <a href="{{ url_for('core.punto_de_venta') }}">Punto de venta</a>
+        <a href="{{ url_for('core.cajas') }}">Mi caja</a>
+        {% endif %}
+        {% if app_plan == 'inventario' and tenant_id and current_user.rol in ['admin', 'cliente'] %}
+        <a href="{{ url_for('inventario.dashboard') }}">Almacenes</a>
+        {% elif app_plan == 'inventario' and current_user.rol == 'administrador' and current_user.puede_gestionar_stock %}
+        <a href="{{ url_for('inventario.dashboard') }}">Almacenes</a>
+        {% endif %}
+        <a class="gufi-menu-salida" href="{{ url_for('core.logout') }}">Cerrar sesión</a>
+    </nav>
+</div>
+<script>
+    (function () {
+        const toggle = document.querySelector('[data-gufi-menu-toggle]');
+        const menu = document.getElementById('gufi-menu-enlaces');
+        if (!toggle || !menu) return;
+        toggle.addEventListener('click', function () {
+            const abierto = toggle.getAttribute('aria-expanded') === 'true';
+            toggle.setAttribute('aria-expanded', String(!abierto));
+            menu.hidden = abierto;
+        });
+        document.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape' && !menu.hidden) {
+                menu.hidden = true;
+                toggle.setAttribute('aria-expanded', 'false');
+                toggle.focus();
+            }
+        });
+    })();
+</script>
+{% endif %}

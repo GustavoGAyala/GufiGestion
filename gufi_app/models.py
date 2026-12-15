@@ -2,9 +2,97 @@ from flask_sqlalchemy import SQLAlchemy
 from flask_login import UserMixin
 from werkzeug.security import generate_password_hash, check_password_hash
 from datetime import datetime, timezone
-from sqlalchemy import CheckConstraint, Index, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, Index, UniqueConstraint, inspect, text
 
 db = SQLAlchemy()
+
+
+def ensure_compatibility_columns(engine, default_plan="inventario"):
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    statements = []
+
+    if "usuario" in tables:
+        columns = {column["name"] for column in inspector.get_columns("usuario")}
+        if "plan" not in columns:
+            statements.append(
+                "ALTER TABLE usuario ADD COLUMN plan "
+                f"VARCHAR(20) NOT NULL DEFAULT '{default_plan}'"
+            )
+        if "avatar" not in columns:
+            statements.append(
+                "ALTER TABLE usuario ADD COLUMN avatar VARCHAR(200) "
+                "NOT NULL DEFAULT 'avatars/avatar_unisex.svg'"
+            )
+        for field, column_type in (
+            ("nombre", "VARCHAR(100)"),
+            ("apellido", "VARCHAR(100)"),
+            ("email", "VARCHAR(120)"),
+            ("telefono", "VARCHAR(40)"),
+            ("legajo", "VARCHAR(50)"),
+        ):
+            if field not in columns:
+                statements.append(
+                    f"ALTER TABLE usuario ADD COLUMN {field} {column_type}"
+                )
+
+        permisos_legacy = {
+            "puede_operar_caja": ("CASE WHEN rol = 'cajero' THEN 1 ELSE 0 END"),
+            "puede_crear_productos": "0",
+            "puede_gestionar_stock": (
+                "CASE WHEN rol = 'administrador' THEN 1 ELSE 0 END"
+            ),
+            "puede_crear_cajeros": (
+                "CASE WHEN rol = 'administrador' THEN 1 ELSE 0 END"
+            ),
+        }
+        for field, legacy_value in permisos_legacy.items():
+            if field not in columns:
+                statements.extend(
+                    [
+                        f"ALTER TABLE usuario ADD COLUMN {field} "
+                        "BOOLEAN NOT NULL DEFAULT 0",
+                        f"UPDATE usuario SET {field} = {legacy_value}",
+                    ]
+                )
+
+    if "venta_pos" in tables:
+        columns = {column["name"] for column in inspector.get_columns("venta_pos")}
+        if "descuento" not in columns:
+            statements.append(
+                "ALTER TABLE venta_pos ADD COLUMN descuento " "FLOAT NOT NULL DEFAULT 0"
+            )
+
+    if "cliente" in tables:
+        columns = {column["name"] for column in inspector.get_columns("cliente")}
+        if "avatar" not in columns:
+            statements.append(
+                "ALTER TABLE cliente ADD COLUMN avatar VARCHAR(200) "
+                "NOT NULL DEFAULT 'avatars/avatar_unisex.svg'"
+            )
+        if "es_consumidor_final" not in columns:
+            statements.append(
+                "ALTER TABLE cliente ADD COLUMN es_consumidor_final "
+                "BOOLEAN NOT NULL DEFAULT 0"
+            )
+
+    if "almacen" in tables:
+        columns = {column["name"] for column in inspector.get_columns("almacen")}
+        if "avatar" not in columns:
+            statements.append(
+                "ALTER TABLE almacen ADD COLUMN avatar VARCHAR(200) "
+                "NOT NULL DEFAULT 'avatars/avatar_unisex.svg'"
+            )
+        if "color" not in columns:
+            statements.append(
+                "ALTER TABLE almacen ADD COLUMN color VARCHAR(7) "
+                "NOT NULL DEFAULT '#1e3a8a'"
+            )
+
+    if statements:
+        with engine.begin() as connection:
+            for statement in statements:
+                connection.exec_driver_sql(statement)
 
 
 def utcnow_naive():
@@ -16,8 +104,31 @@ class Usuario(UserMixin, db.Model):
     username = db.Column(db.String(50), unique=True, nullable=False)
     password_hash = db.Column(db.String(200), nullable=False)
     rol = db.Column(db.String(20), nullable=False, default="cajero")
+    nombre = db.Column(db.String(100), nullable=True)
+    apellido = db.Column(db.String(100), nullable=True)
+    email = db.Column(db.String(120), nullable=True)
+    telefono = db.Column(db.String(40), nullable=True)
+    legajo = db.Column(db.String(50), nullable=True)
+    avatar = db.Column(
+        db.String(200),
+        nullable=False,
+        default="avatars/avatar_unisex.svg",
+        server_default="avatars/avatar_unisex.svg",
+    )
     plan = db.Column(
         db.String(20), nullable=False, default="inventario", server_default="inventario"
+    )
+    puede_operar_caja = db.Column(
+        db.Boolean, nullable=False, default=True, server_default="1"
+    )
+    puede_crear_productos = db.Column(
+        db.Boolean, nullable=False, default=True, server_default="1"
+    )
+    puede_gestionar_stock = db.Column(
+        db.Boolean, nullable=False, default=True, server_default="1"
+    )
+    puede_crear_cajeros = db.Column(
+        db.Boolean, nullable=False, default=True, server_default="1"
     )
     activo = db.Column(db.Boolean, default=True)
     tenant_id = db.Column(
@@ -38,6 +149,15 @@ class Cliente(db.Model):
     cuit = db.Column(db.String(20), unique=True, nullable=False)
     direccion = db.Column(db.String(200), nullable=True)
     empresa = db.Column(db.String(100), nullable=True)
+    avatar = db.Column(
+        db.String(200),
+        nullable=False,
+        default="avatars/avatar_unisex.svg",
+        server_default="avatars/avatar_unisex.svg",
+    )
+    es_consumidor_final = db.Column(
+        db.Boolean, nullable=False, default=False, server_default="0"
+    )
     fecha_alta = db.Column(db.DateTime, default=utcnow_naive)
 
 
@@ -54,6 +174,15 @@ class Almacen(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     nombre = db.Column(db.String(100), nullable=False)
     descripcion = db.Column(db.String(300), nullable=True)
+    avatar = db.Column(
+        db.String(200),
+        nullable=False,
+        default="avatars/avatar_unisex.svg",
+        server_default="avatars/avatar_unisex.svg",
+    )
+    color = db.Column(
+        db.String(7), nullable=False, default="#1e3a8a", server_default="#1e3a8a"
+    )
     creado_en = db.Column(db.DateTime, default=utcnow_naive, nullable=False)
 
     productos = db.relationship(
@@ -140,6 +269,7 @@ class VentaPOS(db.Model):
     cajero_id = db.Column(db.Integer, nullable=False)
     cajero_username = db.Column(db.String(50), nullable=False)
     subtotal = db.Column(db.Float, nullable=False)
+    descuento = db.Column(db.Float, nullable=False, default=0, server_default="0")
     iva_porcentaje = db.Column(db.Float, nullable=False, default=21)
     iva = db.Column(db.Float, nullable=False)
     total = db.Column(db.Float, nullable=False)

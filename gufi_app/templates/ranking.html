@@ -18,6 +18,7 @@
     <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
+    {% include "_menu_sistema.html" %}
     <header>
         <h2>Ranking - {{ config.APP_NAME }}</h2>
         <a href="{{ url_for('core.juego') }}">Volver al juego</a>

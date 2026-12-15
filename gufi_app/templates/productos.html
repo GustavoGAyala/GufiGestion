@@ -19,10 +19,15 @@
         .btn:hover { background: #152c66; }
         .btn-peligro { background: #dc2626; }
         .btn-peligro:hover { background: #991b1b; }
+        .tabla-contenedor { max-width: 100%; overflow-x: auto; }
+        .paginacion { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 16px; }
+        .paginacion button { margin: 0; }
+        .paginacion button:disabled { opacity: .5; cursor: not-allowed; }
     </style>
     <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
+    {% include "_menu_sistema.html" %}
     <header>
         <div>
             <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo">
@@ -37,46 +42,55 @@
     <div class="panel">
         <h2>Listado de productos</h2>
         <div class="tabla-herramientas">
-            <input class="buscador-tabla" type="search" data-table-search="tabla-productos" placeholder="Buscar productos..." aria-label="Buscar productos">
+            <input id="buscar-productos" class="buscador-tabla" type="search" placeholder="Buscar productos..." aria-label="Buscar productos">
         </div>
-        <table id="tabla-productos">
-            <thead>
-                <tr>
-                    <th>ID</th>
-                    <th>Imagen</th>
-                    <th>Nombre</th>
-                    <th>Descripción</th>
-                    <th>Precio neto (sin IVA)</th>
-                    <th>Acciones</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for p in productos %}
-                <tr>
-                    <td>{{ p.id }}</td>
-                    <td><img class="producto" src="{{ static_image_url(p.imagen) }}" alt="{{ p.nombre }}"></td>
-                    <td>{{ p.nombre }}</td>
-                    <td>{{ p.descripcion }}</td>
-                    <td>{{ p.precio|ars }}</td>
-                    <td>
-                        {% if user.rol in ['admin', 'cliente'] %}
-                        <a href="{{ url_for('core.editar_producto', producto_id=p.id) }}">Editar</a> |
-                        <form method="POST" action="{{ url_for('core.eliminar_producto', producto_id=p.id) }}" style="display:inline;" onsubmit="return confirm('¿Seguro que querés eliminar este producto?');">
-                            <button type="submit" class="btn btn-peligro" style="padding: 5px 10px;">Eliminar</button>
-                        </form>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% else %}
-                <tr data-empty-state><td colspan="6">No hay productos para mostrar.</td></tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% if user.rol in ['admin', 'cliente'] %}
+        <div class="tabla-contenedor">
+            <table id="tabla-productos">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Imagen</th>
+                        <th>Nombre</th>
+                        <th>Descripción</th>
+                        <th>Precio neto (sin IVA)</th>
+                        <th>Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in productos %}
+                    <tr>
+                        <td>{{ p.id }}</td>
+                        <td><img class="producto" src="{{ static_image_url(p.imagen) }}" alt="{{ p.nombre }}"></td>
+                        <td>{{ p.nombre }}</td>
+                        <td>{{ p.descripcion }}</td>
+                        <td>{{ p.precio|ars }}</td>
+                        <td>
+                            {% if user.rol in ['admin', 'cliente'] %}
+                            <a href="{{ url_for('core.editar_producto', producto_id=p.id) }}">Editar</a> |
+                            <form method="POST" action="{{ url_for('core.eliminar_producto', producto_id=p.id) }}" style="display:inline;" onsubmit="return confirm('¿Seguro que querés eliminar este producto?');">
+                                <button type="submit" class="btn btn-peligro" style="padding: 5px 10px;">Eliminar</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr data-empty-state><td colspan="6">No hay productos para mostrar.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <nav class="paginacion" aria-label="Paginación de productos">
+            <button type="button" id="pagina-anterior" class="btn secundario" disabled>Anterior</button>
+            <span id="estado-paginacion" aria-live="polite">Página 1 de {{ paginas_productos }} · {{ productos|length }} productos</span>
+            <button type="button" id="pagina-siguiente" class="btn secundario" {% if paginas_productos <= 1 %}disabled{% endif %}>Siguiente</button>
+        </nav>
+        {% if user.rol in ['admin', 'cliente'] or (user.rol == 'administrador' and user.puede_crear_productos) %}
         <a href="{{ url_for('core.crear_producto') }}" class="btn">+ Crear nuevo producto</a>
+        {% endif %}
+        {% if user.rol in ['admin', 'cliente'] %}
         <a href="{{ url_for('core.productos_eliminados') }}" class="btn">Ver productos eliminados</a>
         {% endif %}
     </div>
-    <script src="{{ url_for('static', filename='table-filter.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='product-pagination.js') }}" defer></script>
 </body>
 </html>

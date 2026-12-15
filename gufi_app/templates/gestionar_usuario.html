@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ 'Editar cuenta' if modo == 'editar' else 'Crear usuario' }} - {{ config.APP_NAME }}</title>
+    <style>
+        :root { --primary: #1e3a8a; --border: #dbe2ea; --muted: #64748b; }
+        * { box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; background: #f4f6f8; margin: 0; padding: 20px; color: #172033; }
+        header, .panel { width: min(100%, 760px); margin: 0 auto 20px; background: white; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,.1); }
+        header { padding: 18px 22px; display: flex; align-items: center; gap: 14px; }
+        header img { max-width: 56px; max-height: 56px; object-fit: contain; }
+        header h1 { color: var(--primary); font-size: 20px; margin: 0; }
+        .panel { padding: 26px; }
+        h2 { margin: 0 0 20px; color: var(--primary); }
+        .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+        .field { min-width: 0; }
+        .field.full { grid-column: 1 / -1; }
+        label, legend { display: block; font-weight: 600; margin-bottom: 6px; }
+        input:not([type=checkbox]):not([type=radio]), select {
+            width: 100%; padding: 11px 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px;
+        }
+        .help { display: block; color: var(--muted); font-size: 13px; margin-top: 5px; line-height: 1.4; }
+        .section { margin: 22px 0; padding: 16px; border: 1px solid var(--border); border-radius: 10px; }
+        .section legend { padding: 0 6px; color: var(--primary); }
+        .avatar-selector { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 14px; align-items: center; }
+        .avatar-selector img { width: 82px; height: 82px; object-fit: cover; border: 1px solid var(--border); border-radius: 50%; }
+        .zona-carga { display: flex; min-height: 96px; align-items: center; justify-content: center; gap: 12px; margin: 10px 0 6px; padding: 14px; border: 2px dashed #94a3b8; border-radius: 10px; color: #475569; text-align: center; cursor: pointer; }
+        .zona-carga.arrastrando { border-color: var(--primary); background: #eff6ff; }
+        .archivo-avatar { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
+        .permission-list { display: grid; gap: 10px; margin-top: 12px; }
+        .check-row { display: flex; align-items: flex-start; gap: 9px; margin: 0; line-height: 1.4; }
+        .check-row input { margin-top: 3px; }
+        .check-row strong { display: block; }
+        .status-card { padding: 12px 14px; background: #f8fafc; border-radius: 8px; }
+        .actions { display: flex; gap: 10px; margin-top: 22px; }
+        button, .button-link { flex: 1; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 11px 16px; border: 0; border-radius: 8px; background: var(--primary); color: white; font-size: 15px; text-decoration: none; cursor: pointer; }
+        .button-link { background: #e2e8f0; color: #172033; }
+        a { color: var(--primary); text-decoration: none; }
+        @media (max-width: 560px) {
+            body { padding: 10px; }
+            header { padding: 14px; }
+            header h1 { font-size: 17px; }
+            .panel { padding: 18px; }
+            .form-grid { grid-template-columns: 1fr; gap: 12px; }
+            .field.full { grid-column: auto; }
+            .section { padding: 12px; }
+            .avatar-selector { grid-template-columns: minmax(0, 1fr) 68px; gap: 10px; }
+            .avatar-selector img { width: 62px; height: 62px; }
+            .actions { flex-direction: column; }
+        }
+    </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
+</head>
+<body>
+    <header>
+        <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo">
+        <h1>{{ config.APP_NAME }} - {{ 'Editar cuenta' if modo == 'editar' else 'Crear usuario' }}</h1>
+    </header>
+    <main class="panel">
+        <h2>{{ 'Cuenta de ' ~ usuario.username if usuario else 'Nueva cuenta' }}</h2>
+        <form method="POST" enctype="multipart/form-data">
+            <div class="form-grid">
+                <div class="field">
+                    <label for="username">Nombre de usuario</label>
+                    <input id="username" type="text" name="username" maxlength="50" required value="{{ usuario.username if usuario else '' }}">
+                </div>
+                <div class="field">
+                    <label for="rol">Rol del sistema</label>
+                    {% if modo == 'editar' %}
+                    <div class="status-card">{{ {'admin': 'Administrador del sistema', 'cliente': 'Dueño del negocio', 'administrador': 'Administrador del negocio', 'cajero': 'Cajero'}.get(usuario.rol, usuario.rol) }}</div>
+                    {% else %}
+                    <select id="rol" name="rol" required>
+                        {% for rol_valor, rol_nombre in roles_disponibles.items() %}
+                        <option value="{{ rol_valor }}">{{ rol_nombre }}</option>
+                        {% endfor %}
+                        {% if not roles_disponibles %}
+                        <option value="" selected disabled>No hay roles disponibles</option>
+                        {% endif %}
+                    </select>
+                    {% endif %}
+                </div>
+                <div class="field">
+                    <label for="nombre">Nombre</label>
+                    <input id="nombre" name="nombre" maxlength="100" autocomplete="given-name" value="{{ usuario.nombre if usuario and usuario.nombre else '' }}">
+                </div>
+                <div class="field">
+                    <label for="apellido">Apellido</label>
+                    <input id="apellido" name="apellido" maxlength="100" autocomplete="family-name" value="{{ usuario.apellido if usuario and usuario.apellido else '' }}">
+                </div>
+                <div class="field">
+                    <label for="email">Correo electrónico</label>
+                    <input id="email" name="email" type="email" maxlength="120" autocomplete="email" value="{{ usuario.email if usuario and usuario.email else '' }}">
+                </div>
+                <div class="field">
+                    <label for="telefono">Teléfono</label>
+                    <input id="telefono" name="telefono" type="tel" maxlength="40" autocomplete="tel" value="{{ usuario.telefono if usuario and usuario.telefono else '' }}">
+                </div>
+                <div class="field">
+                    <label for="legajo">Legajo / número interno</label>
+                    <input id="legajo" name="legajo" maxlength="50" value="{{ usuario.legajo if usuario and usuario.legajo else '' }}">
+                </div>
+                <div class="field">
+                    <label for="password">{{ 'Nueva contraseña (opcional)' if modo == 'editar' else 'Contraseña de acceso' }}</label>
+                    <input id="password" type="password" name="password" autocomplete="{{ 'new-password' if modo == 'editar' else 'new-password' }}" {% if modo == 'crear' %}required{% endif %}>
+                    {% if modo == 'editar' %}<small class="help">Dejala vacía para conservar la contraseña actual.</small>{% endif %}
+                </div>
+                {% if modo == 'editar' %}
+                <div class="field full">
+                    <label class="check-row status-card">
+                        <input type="checkbox" name="activo" value="1" {% if usuario.activo %}checked{% endif %}>
+                        <span><strong>Cuenta habilitada</strong>El usuario podrá iniciar sesión cuando esta opción esté activa.</span>
+                    </label>
+                </div>
+                {% endif %}
+            </div>
+
+            <fieldset class="section">
+                <legend>Avatar de la cuenta</legend>
+                <div class="avatar-selector">
+                    <div>
+                        <label for="avatar">Elegí un avatar</label>
+                        <select id="avatar" name="avatar">
+                            {% if usuario and avatar_actual.startswith('uploads/avatars/') %}
+                            <option value="" data-image="{{ static_image_url(avatar_actual) }}" selected>Mantener imagen actual</option>
+                            {% endif %}
+                            {% for avatar in avatares %}
+                            <option value="{{ avatar }}" data-image="{{ url_for('static', filename=avatar) }}" {% if avatar == (avatar_actual if usuario else 'avatars/avatar_unisex.svg') %}selected{% endif %}>{{ nombres_avatares[avatar] }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <img id="avatar-vista-previa"
+                         src="{{ static_image_url(avatar_actual if usuario else 'avatars/avatar_unisex.svg') }}"
+                         alt="Vista previa del avatar">
+                </div>
+                <label for="avatar-archivo" style="margin-top:16px">O cargá una imagen desde tu dispositivo</label>
+                <label class="zona-carga" id="zona-carga" for="avatar-archivo">
+                    <input class="archivo-avatar" id="avatar-archivo" name="avatar_archivo" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp">
+                    <span id="avatar-ayuda">Tocá para elegir una imagen o arrastrala hasta aquí</span>
+                </label>
+                <small class="help">JPG, PNG o WEBP; máximo 5 MB. Una imagen cargada reemplaza al avatar elegido.</small>
+            </fieldset>
+
+            {% if modo == 'crear' and user.rol == 'admin' and tenant_id is none %}
+            <div id="plan-negocio" class="section" hidden>
+                <label for="plan">Plan del negocio</label>
+                <select id="plan" name="plan">
+                    <option value="core">Core</option>
+                    <option value="inventario">Inventario</option>
+                </select>
+                <label class="check-row" style="margin-top:14px">
+                    <input type="checkbox" name="data_demo" value="1">
+                    <span><strong>DATA DEMO</strong>Cargar clientes, productos, un almacén y stock de ejemplo para probar el sistema.</span>
+                </label>
+            </div>
+            {% endif %}
+
+            {% if (modo == 'crear' and user.rol == 'admin' and tenant_id is none) or (modo == 'editar' and usuario.rol == 'cliente') %}
+            <fieldset class="section" id="marca-negocio" {% if modo == 'crear' %}hidden disabled{% endif %}>
+                <legend>Identidad del negocio</legend>
+                <div class="form-grid">
+                    <div class="field">
+                        <label for="nombre_app">Nombre visible de la aplicación</label>
+                        <input id="nombre_app" name="nombre_app" maxlength="100" required value="{{ marca_actual.nombre_app }}">
+                    </div>
+                    <div class="field">
+                        <label for="logo">Logo (archivo dentro de static)</label>
+                        <input id="logo" name="logo" maxlength="200" required value="{{ marca_actual.logo }}">
+                        <small class="help">Indicá el nombre o la ruta del archivo de logo disponible en static.</small>
+                    </div>
+                    <div class="field">
+                        <label for="color_primario">Color principal</label>
+                        <input id="color_primario" name="color_primario" type="color" required value="{{ marca_actual.color_primario }}">
+                    </div>
+                </div>
+            </fieldset>
+            {% endif %}
+
+            {% if modo == 'crear' and tenant_id %}
+            <p class="help">Cajeros activos: {{ cantidad_cajeros }} de {{ limite_cajeros }}. Administradores del negocio: {{ cantidad_administradores }} de {{ limite_administradores }}.</p>
+            {% endif %}
+
+            {% if (modo == 'crear' and 'administrador' in roles_disponibles) or (modo == 'editar' and usuario.rol == 'administrador') %}
+            <fieldset class="section" id="permisos-administrador" {% if modo == 'crear' %}hidden disabled{% endif %}>
+                <legend>Permisos del administrador del negocio</legend>
+                <input type="hidden" name="permisos_configurados" value="1">
+                <label class="check-row status-card">
+                    <input id="acceso-total" type="checkbox" name="acceso_total" value="1" {% if permisos_actuales.values()|select|list|length == permisos_actuales|length %}checked{% endif %}>
+                    <span><strong>Acceso total</strong>Habilitar todos los permisos disponibles.</span>
+                </label>
+                <div class="permission-list">
+                    {% for permiso, permiso_nombre in permisos_nombres.items() %}
+                    <label class="check-row">
+                        <input class="permiso-individual" type="checkbox" name="{{ permiso }}" value="1" {% if permisos_actuales[permiso] %}checked{% endif %}>
+                        <span>{{ permiso_nombre }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            {% endif %}
+
+            <div class="actions">
+                <button type="submit">{{ 'Guardar cambios' if modo == 'editar' else 'Crear usuario' }}</button>
+                <a class="button-link" href="{{ url_for('core.usuarios') }}">Volver al listado</a>
+            </div>
+        </form>
+        {% include "_notificaciones_modal.html" %}
+    </main>
+    <script>
+        const avatarInput = document.getElementById('avatar-archivo');
+        const dropZone = document.getElementById('zona-carga');
+        const avatarSelect = document.getElementById('avatar');
+        const preview = document.getElementById('avatar-vista-previa');
+        const helpText = document.getElementById('avatar-ayuda');
+        let previewUrl = null;
+
+        function showAvatarFile(file) {
+            if (!file) return;
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            previewUrl = URL.createObjectURL(file);
+            preview.src = previewUrl;
+            helpText.textContent = file.name;
+        }
+
+        avatarInput.addEventListener('change', () => showAvatarFile(avatarInput.files[0]));
+        avatarSelect.addEventListener('change', () => {
+            avatarInput.value = '';
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+            previewUrl = null;
+            preview.src = avatarSelect.selectedOptions[0].dataset.image;
+            helpText.textContent = 'Tocá para elegir una imagen o arrastrala hasta aquí';
+        });
+        dropZone.addEventListener('dragover', (event) => {
+            event.preventDefault();
+            dropZone.classList.add('arrastrando');
+        });
+        dropZone.addEventListener('dragleave', () => dropZone.classList.remove('arrastrando'));
+        dropZone.addEventListener('drop', (event) => {
+            event.preventDefault();
+            dropZone.classList.remove('arrastrando');
+            const file = event.dataTransfer.files[0];
+            if (!file) return;
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            avatarInput.files = transfer.files;
+            showAvatarFile(file);
+        });
+        const accessAll = document.getElementById('acceso-total');
+        const permissionInputs = Array.from(document.querySelectorAll('.permiso-individual'));
+        function syncAccessAll() {
+            if (!accessAll) return;
+            accessAll.checked = permissionInputs.length > 0 && permissionInputs.every((input) => input.checked);
+        }
+        if (accessAll) {
+            accessAll.addEventListener('change', () => {
+                permissionInputs.forEach((input) => { input.checked = accessAll.checked; });
+            });
+            permissionInputs.forEach((input) => input.addEventListener('change', syncAccessAll));
+        }
+
+        const roleSelect = document.getElementById('rol');
+        const planField = document.getElementById('plan-negocio');
+        const brandField = document.getElementById('marca-negocio');
+        const permissionField = document.getElementById('permisos-administrador');
+        if (roleSelect) {
+            const updateRoleSections = () => {
+                if (planField) planField.hidden = roleSelect.value !== 'cliente';
+                if (brandField) {
+                    const visible = roleSelect.value === 'cliente';
+                    brandField.hidden = !visible;
+                    brandField.disabled = !visible;
+                }
+                if (permissionField) {
+                    const visible = roleSelect.value === 'administrador';
+                    permissionField.hidden = !visible;
+                    permissionField.disabled = !visible;
+                }
+            };
+            roleSelect.addEventListener('change', updateRoleSections);
+            updateRoleSections();
+        }
+    </script>
+</body>
+</html>

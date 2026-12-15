@@ -20,7 +20,7 @@
             <div class="tabla-contenedor">
                 <table id="tabla-productos-almacen">
                     <thead>
-                        <tr><th>Foto</th><th>Producto</th><th>Precio neto</th><th>Stock</th>{% if current_user.rol in ["admin", "cliente", "administrador"] %}<th>Acciones</th>{% endif %}</tr>
+                        <tr><th>Foto</th><th>Producto</th><th>Precio neto</th><th>Stock</th>{% if current_user.rol in ["admin", "cliente"] or (current_user.rol == "administrador" and current_user.puede_gestionar_stock) %}<th>Acciones</th>{% endif %}</tr>
                     </thead>
                     <tbody>
                         {% for item in productos %}
@@ -29,7 +29,7 @@
                                 <td>{{ item.producto.nombre }}</td>
                                 <td>{{ item.producto.precio|ars }}</td>
                                 <td>{{ item.cantidad }}</td>
-                                {% if current_user.rol in ["admin", "cliente", "administrador"] %}
+                                {% if current_user.rol in ["admin", "cliente"] or (current_user.rol == "administrador" and current_user.puede_gestionar_stock) %}
                                     <td>
                                         <div class="acciones">
                                             <form method="post" action="{{ url_for('inventario.actualizar_cantidad', almacen_id=almacen.id, producto_id=item.producto_id) }}">
@@ -52,8 +52,9 @@
         {% endif %}
     </section>
 
-    {% if current_user.rol in ["admin", "cliente", "administrador"] %}
+    {% if current_user.rol in ["admin", "cliente"] or (current_user.rol == "administrador" and current_user.puede_gestionar_stock) %}
         <div class="formularios">
+            {% if current_user.rol in ["admin", "cliente"] or current_user.puede_crear_productos %}
             <section class="panel">
                 <details>
                     <summary class="boton">+ Crear producto nuevo</summary>
@@ -73,6 +74,7 @@
                     </form>
                 </details>
             </section>
+            {% endif %}
 
             <section class="panel">
                 <details>

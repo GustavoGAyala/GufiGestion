@@ -3,9 +3,7 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from flask import Flask
 from flask_login import LoginManager
-from sqlalchemy import inspect
-
-from .models import db, Usuario
+from .models import db, Usuario, ensure_compatibility_columns
 
 
 login_manager = LoginManager()
@@ -71,16 +69,7 @@ def create_app(test_config=None):
 
     with app.app_context():
         db.create_all()
-        usuario_columns = {
-            column["name"] for column in inspect(db.engine).get_columns("usuario")
-        }
-        if "plan" not in usuario_columns:
-            plan_anterior = app.config["PLAN_CLIENTE"]
-            with db.engine.begin() as connection:
-                connection.exec_driver_sql(
-                    "ALTER TABLE usuario ADD COLUMN plan "
-                    f"VARCHAR(20) NOT NULL DEFAULT '{plan_anterior}'"
-                )
+        ensure_compatibility_columns(db.engine, app.config["PLAN_CLIENTE"])
 
         if not app.config.get("TESTING"):
             usuarios_default = [

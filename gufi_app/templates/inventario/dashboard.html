@@ -8,8 +8,10 @@
             <h2>Almacenes</h2>
             <p>Organizá los productos y su stock por ubicación.</p>
         </div>
-        {% if current_user.rol in ["admin", "cliente", "administrador"] and almacenes|length < limite_almacenes %}
+        {% if current_user.rol in ["admin", "cliente"] or (current_user.rol == "administrador" and current_user.puede_gestionar_stock) %}
+            {% if almacenes|length < limite_almacenes %}
             <a class="boton" href="{{ url_for('inventario.crear_almacen') }}">+ Agregar almacén</a>
+            {% endif %}
         {% endif %}
     </div>
 
@@ -20,8 +22,11 @@
     {% if almacenes %}
         <div class="rejilla">
             {% for almacen, cantidad_productos in almacenes %}
-                <a class="tarjeta tarjeta-almacen" href="{{ url_for('inventario.detalle_almacen', almacen_id=almacen.id) }}">
-                    <h3>{{ almacen.nombre }}</h3>
+                <a class="tarjeta tarjeta-almacen" style="--color-almacen: {{ almacen.color }}" href="{{ url_for('inventario.detalle_almacen', almacen_id=almacen.id) }}">
+                    <div class="encabezado-almacen">
+                        <img class="almacen-avatar" src="{{ static_image_url(almacen.avatar) }}" alt="Avatar de {{ almacen.nombre }}">
+                        <h3>{{ almacen.nombre }}</h3>
+                    </div>
                     <p>{{ almacen.descripcion or "Sin descripción" }}</p>
                     <span class="contador">{{ cantidad_productos }} productos</span>
                 </a>

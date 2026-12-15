@@ -10,6 +10,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    has_app_context,
     jsonify,
     redirect,
     render_template,
@@ -44,6 +45,7 @@ from ..models import (
     Usuario,
     VentaPOS,
     db,
+    ensure_compatibility_columns,
     utcnow_naive,
 )
 from ..product_images import (
@@ -51,14 +53,31 @@ from ..product_images import (
     remove_product_image,
     save_product_image,
 )
+from ..user_avatars import (
+    AVATAR_LABELS,
+    DEFAULT_USER_AVATAR,
+    PREDEFINED_AVATARS,
+    USER_AVATARS,
+    UserAvatarError,
+    remove_user_avatar,
+    save_user_avatar,
+)
 
 
 core_bp = Blueprint("core", __name__)
 DB_FOLDER = os.path.join(os.path.dirname(__file__), "..", "..", "instance", "clientes")
+CONSUMIDOR_FINAL_CUIT = "CF-DEFAULT"
 
 
 def get_cliente_db_path(tenant_id):
     return os.path.join(DB_FOLDER, f"cliente_{tenant_id}.db")
+
+
+def _ensure_database_compatibility(engine):
+    default_plan = (
+        current_app.config["PLAN_CLIENTE"] if has_app_context() else "inventario"
+    )
+    ensure_compatibility_columns(engine, default_plan)
 
 
 @core_bp.app_template_global()
@@ -109,6 +128,7 @@ def get_db_session():
 
     engine = create_engine(f"sqlite:///{get_cliente_db_path(tenant_id)}")
     db.metadata.create_all(engine)
+    _ensure_database_compatibility(engine)
     session_factory = sessionmaker(bind=engine)
     return session_factory()
 
@@ -116,15 +136,22 @@ def get_db_session():
 def init_cliente_db(tenant_id):
     engine = create_engine(f"sqlite:///{get_cliente_db_path(tenant_id)}")
     db.metadata.create_all(engine)
+    _ensure_database_compatibility(engine)
     engine.dispose()
 
 
-def rol_requerido(*roles):
+def rol_requerido(*roles, permiso=None):
     def decorator(view):
         @wraps(view)
         def decorated_function(*args, **kwargs):
             if not current_user.is_authenticated or current_user.rol not in roles:
                 flash("No tenés permiso para acceder a esta sección.", "error")
+                return redirect(url_for("core.panel"))
+            permisos = (permiso,) if isinstance(permiso, str) else permiso or ()
+            if current_user.rol == "administrador" and any(
+                not getattr(current_user, nombre, False) for nombre in permisos
+            ):
+                flash("Tu perfil no tiene permiso para realizar esta acción.", "error")
                 return redirect(url_for("core.panel"))
             return view(*args, **kwargs)
 
@@ -145,6 +172,7 @@ def inject_config():
     return {
         "config_cliente": config_cliente,
         "tenant_id": tenant_id,
+        "app_plan": get_plan_actual(),
         "app_primary_color": configured_color,
         "app_theme_key": f"gufi-theme-{tenant_id or 'global'}",
     }
@@ -480,6 +508,142 @@ def _resumen_cupos_usuarios(tenant_id, plan):
     }
 
 
+PERMISOS_ADMINISTRADOR_NEGOCIO = {
+    "puede_operar_caja": "Operar caja",
+    "puede_crear_productos": "Crear productos",
+    "puede_gestionar_stock": "Gestionar stock",
+    "puede_crear_cajeros": "Crear únicamente cajeros",
+}
+COLOR_MARCA_PREDETERMINADO = "#1e3a8a"
+
+
+def _marca_predeterminada():
+    return {
+        "nombre_app": current_app.config.get("APP_NAME", "GufiGestion"),
+        "logo": current_app.config.get("LOGO", "Logo_gufi.png"),
+        "color_primario": COLOR_MARCA_PREDETERMINADO,
+    }
+
+
+def _marca_desde_formulario(form):
+    marca = {
+        "nombre_app": form.get("nombre_app", "").strip()
+        or current_app.config.get("APP_NAME", "GufiGestion"),
+        "logo": form.get("logo", "").strip()
+        or current_app.config.get("LOGO", "Logo_gufi.png"),
+        "color_primario": form.get("color_primario", "").strip()
+        or COLOR_MARCA_PREDETERMINADO,
+    }
+    if len(marca["nombre_app"]) > 100 or len(marca["logo"]) > 200:
+        raise ValueError("El nombre y el logo de la marca son demasiado largos.")
+    if not re.fullmatch(r"#[0-9a-fA-F]{6}", marca["color_primario"]):
+        raise ValueError("Seleccioná un color válido para la marca.")
+    return marca
+
+
+def _marca_actual_cliente(usuario_id):
+    config_cliente = db.session.get(ConfiguracionCliente, usuario_id)
+    if config_cliente is None:
+        return _marca_predeterminada()
+    return {
+        "nombre_app": config_cliente.nombre_app,
+        "logo": config_cliente.logo,
+        "color_primario": config_cliente.color_primario,
+    }
+
+
+def _guardar_marca_cliente(usuario_id, marca):
+    config_cliente = db.session.get(ConfiguracionCliente, usuario_id)
+    if config_cliente is None:
+        config_cliente = ConfiguracionCliente(id=usuario_id)
+        db.session.add(config_cliente)
+    config_cliente.nombre_app = marca["nombre_app"]
+    config_cliente.logo = marca["logo"]
+    config_cliente.color_primario = marca["color_primario"]
+    return config_cliente
+
+
+def _permisos_desde_formulario(form):
+    if form.get("permisos_configurados") != "1" and not any(
+        permiso in form for permiso in PERMISOS_ADMINISTRADOR_NEGOCIO
+    ):
+        return {permiso: True for permiso in PERMISOS_ADMINISTRADOR_NEGOCIO}
+    if form.get("acceso_total") == "1":
+        return {permiso: True for permiso in PERMISOS_ADMINISTRADOR_NEGOCIO}
+    return {
+        permiso: form.get(permiso) == "1" for permiso in PERMISOS_ADMINISTRADOR_NEGOCIO
+    }
+
+
+def _roles_disponibles_usuario(tenant_id, cupos):
+    if current_user.rol == "admin" and tenant_id is None:
+        return {
+            "admin": "Administrador del sistema",
+            "cliente": "Cliente (dueño del negocio)",
+        }
+
+    roles = {}
+    if (
+        tenant_id is not None
+        and cupos["puede_crear_cajero"]
+        and (
+            current_user.rol in ("admin", "cliente")
+            or (
+                current_user.rol == "administrador" and current_user.puede_crear_cajeros
+            )
+        )
+    ):
+        roles["cajero"] = "Cajero"
+    if (
+        tenant_id is not None
+        and cupos["puede_crear_administrador"]
+        and current_user.rol in ("admin", "cliente")
+    ):
+        roles["administrador"] = "Administrador del negocio"
+    return roles
+
+
+def _puede_editar_cuenta(usuario):
+    tenant_id = get_tenant_id()
+    if current_user.rol == "admin":
+        if usuario.rol == "admin":
+            return False
+        if tenant_id is None:
+            return True
+        return usuario.tenant_id == tenant_id or (
+            usuario.rol == "cliente" and usuario.id == tenant_id
+        )
+    if current_user.rol == "cliente":
+        return usuario.tenant_id == current_user.id and usuario.rol in (
+            "cajero",
+            "administrador",
+        )
+    if current_user.rol == "administrador" and current_user.puede_crear_cajeros:
+        return usuario.tenant_id == current_user.tenant_id and usuario.rol == "cajero"
+    return False
+
+
+def _avatar_actual_para_usuario(usuario):
+    avatar = usuario.avatar or DEFAULT_USER_AVATAR
+    if avatar in USER_AVATARS:
+        return avatar
+    if avatar.startswith("uploads/avatars/"):
+        return avatar
+    return DEFAULT_USER_AVATAR
+
+
+def _eliminar_avatar_reemplazado(avatar):
+    if not avatar or not avatar.startswith("uploads/avatars/"):
+        return
+    filename = os.path.basename(avatar)
+    if avatar != f"uploads/avatars/{filename}":
+        return
+    upload_folder = current_app.config.get("USER_AVATAR_UPLOAD_FOLDER")
+    if not upload_folder:
+        upload_folder = os.path.join(current_app.static_folder, "uploads", "avatars")
+    remove_user_avatar(os.path.join(upload_folder, filename))
+
+
 @core_bp.route("/usuarios/crear", methods=["GET", "POST"])
 @login_required
 @rol_requerido("admin", "cliente", "administrador")
@@ -487,85 +651,257 @@ def crear_usuario():
     tenant_id = get_tenant_id()
     plan = get_plan_actual()
     cupos = _resumen_cupos_usuarios(tenant_id, plan)
+    roles_disponibles = _roles_disponibles_usuario(tenant_id, cupos)
 
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         rol = request.form.get("rol", "")
+        avatar = request.form.get("avatar", DEFAULT_USER_AVATAR)
+        email = request.form.get("email", "").strip()
 
-        es_admin_global = current_user.rol == "admin" and tenant_id is None
-        puede_crear_cliente = es_admin_global
-        puede_crear_admin_sistema = es_admin_global
-        puede_crear_admin_negocio = (
-            current_user.rol in ("cliente", "admin")
-            and cupos["puede_crear_administrador"]
-        )
-
-        if not username or not password:
+        if not username or not password or len(username) > 50:
             flash("Completá los datos del usuario.", "error")
             return redirect(url_for("core.crear_usuario"))
-        if rol == "admin" and not puede_crear_admin_sistema:
-            flash(
-                "Solo el administrador global puede crear administradores del sistema.",
-                "error",
-            )
+        if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            flash("Ingresá un correo electrónico válido.", "error")
             return redirect(url_for("core.crear_usuario"))
-        if rol == "cliente" and not puede_crear_cliente:
-            flash("Solo el administrador global puede crear negocios.", "error")
-            return redirect(url_for("core.crear_usuario"))
-        if rol == "cajero":
-            if tenant_id is None:
-                flash("Seleccioná un negocio antes de crear un cajero.", "error")
-                return redirect(url_for("core.crear_usuario"))
-            if not cupos["puede_crear_cajero"]:
-                flash(
-                    f"El plan {plan.capitalize()} permite hasta "
-                    f"{cupos['limite_cajeros']} cajeros activos.",
-                    "error",
-                )
-                return redirect(url_for("core.crear_usuario"))
-        elif rol == "administrador":
-            if not puede_crear_admin_negocio:
-                flash(
-                    "El administrador adicional solo está disponible en el plan "
-                    "Inventario y dentro del cupo del negocio.",
-                    "error",
-                )
-                return redirect(url_for("core.crear_usuario"))
-        elif rol not in ("admin", "cliente"):
-            flash("Seleccioná un rol válido.", "error")
+        if rol not in roles_disponibles:
+            flash("No tenés permiso o cupo para crear ese tipo de cuenta.", "error")
             return redirect(url_for("core.crear_usuario"))
 
         if Usuario.query.filter_by(username=username).first():
             flash("Ese usuario ya existe.", "error")
             return redirect(url_for("core.crear_usuario"))
 
-        if rol == "cliente" and current_user.rol == "admin":
+        if avatar not in USER_AVATARS:
+            flash("Seleccioná uno de los avatares disponibles.", "error")
+            return redirect(url_for("core.crear_usuario"))
+
+        if rol == "cliente":
             try:
                 plan = normalizar_plan(request.form.get("plan", "core"))
             except ValueError:
                 flash("Seleccioná un plan válido para el negocio.", "error")
                 return redirect(url_for("core.crear_usuario"))
+            try:
+                marca = _marca_desde_formulario(request.form)
+            except ValueError as error:
+                flash(str(error), "error")
+                return redirect(url_for("core.crear_usuario"))
+        else:
+            marca = None
 
+        try:
+            avatar_cargado = save_user_avatar(request.files.get("avatar_archivo"))
+        except UserAvatarError as error:
+            flash(str(error), "error")
+            return redirect(url_for("core.crear_usuario"))
+        avatar_guardado = avatar_cargado[1] if avatar_cargado else None
+        permisos = (
+            _permisos_desde_formulario(request.form)
+            if rol == "administrador"
+            else {
+                permiso: rol in ("admin", "cliente")
+                for permiso in PERMISOS_ADMINISTRADOR_NEGOCIO
+            }
+        )
+        if rol == "cajero":
+            permisos["puede_operar_caja"] = True
         nuevo = Usuario(
             username=username,
             rol=rol,
             tenant_id=tenant_id if rol in ("cajero", "administrador") else None,
             plan=plan,
+            avatar=avatar_cargado[0] if avatar_cargado else avatar,
+            nombre=request.form.get("nombre", "").strip() or None,
+            apellido=request.form.get("apellido", "").strip() or None,
+            email=email or None,
+            telefono=request.form.get("telefono", "").strip() or None,
+            legajo=request.form.get("legajo", "").strip() or None,
+            **permisos,
         )
         nuevo.set_password(password)
-        db.session.add(nuevo)
-        db.session.commit()
-        flash(f"Usuario {username} creado correctamente.", "success")
+        try:
+            db.session.add(nuevo)
+            db.session.flush()
+            if marca is not None:
+                _guardar_marca_cliente(nuevo.id, marca)
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            remove_user_avatar(avatar_guardado)
+            raise
+
+        if rol == "cliente" and request.form.get("data_demo") == "1":
+            from ..demo_data import cargar_datos_demo_cliente
+
+            try:
+                cargar_datos_demo_cliente(nuevo.id)
+            except (SQLAlchemyError, OSError):
+                current_app.logger.exception(
+                    "No se pudieron cargar los datos demo para el negocio %s",
+                    nuevo.id,
+                )
+                flash(
+                    "La cuenta se creó, pero no se pudieron cargar los datos demo.",
+                    "error",
+                )
+            else:
+                flash(
+                    "Cuenta creada con clientes, productos y stock de demostración.",
+                    "success",
+                )
+        else:
+            flash(f"Usuario {username} creado correctamente.", "success")
         return redirect(url_for("core.usuarios"))
 
     return render_template(
-        "crear_usuario.html",
+        "gestionar_usuario.html",
         config=current_app.config,
         user=current_user,
+        usuario=None,
+        modo="crear",
+        avatares=USER_AVATARS,
+        nombres_avatares=AVATAR_LABELS,
         plan_actual=plan,
         tenant_id=tenant_id,
+        roles_disponibles=roles_disponibles,
+        permisos_nombres=PERMISOS_ADMINISTRADOR_NEGOCIO,
+        permisos_actuales={permiso: True for permiso in PERMISOS_ADMINISTRADOR_NEGOCIO},
+        marca_actual=_marca_predeterminada(),
         **cupos,
+    )
+
+
+@core_bp.route("/usuarios/<int:usuario_id>/editar", methods=["GET", "POST"])
+@login_required
+@rol_requerido("admin", "cliente", "administrador")
+def editar_usuario(usuario_id):
+    usuario = db.session.get(Usuario, usuario_id)
+    if usuario is None:
+        abort(404)
+    if not _puede_editar_cuenta(usuario):
+        abort(403)
+
+    avatar_anterior = usuario.avatar
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        if not username:
+            flash("El nombre de usuario es obligatorio.", "error")
+            return redirect(url_for("core.editar_usuario", usuario_id=usuario.id))
+        existente = Usuario.query.filter(
+            Usuario.username == username, Usuario.id != usuario.id
+        ).first()
+        if existente:
+            flash("Ese nombre de usuario ya está en uso.", "error")
+            return redirect(url_for("core.editar_usuario", usuario_id=usuario.id))
+
+        email = request.form.get("email", "").strip()
+        if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            flash("Ingresá un correo electrónico válido.", "error")
+            return redirect(url_for("core.editar_usuario", usuario_id=usuario.id))
+
+        if usuario.rol == "cliente":
+            try:
+                marca = _marca_desde_formulario(request.form)
+            except ValueError as error:
+                flash(str(error), "error")
+                return redirect(url_for("core.editar_usuario", usuario_id=usuario.id))
+        else:
+            marca = None
+
+        activo_solicitado = request.form.get("activo") == "1"
+        if activo_solicitado and not usuario.activo:
+            tenant_cupo = usuario.tenant_id
+            if usuario.rol == "cliente":
+                tenant_cupo = usuario.id
+            propietario_cupo = db.session.get(Usuario, tenant_cupo)
+            plan_cupo = propietario_cupo.plan if propietario_cupo else get_plan_actual()
+            cupos_cuenta = _resumen_cupos_usuarios(tenant_cupo, plan_cupo)
+            if usuario.rol == "cajero" and not cupos_cuenta["puede_crear_cajero"]:
+                flash("No hay cupos disponibles para habilitar este cajero.", "error")
+                return redirect(url_for("core.editar_usuario", usuario_id=usuario.id))
+            if (
+                usuario.rol == "administrador"
+                and not cupos_cuenta["puede_crear_administrador"]
+            ):
+                flash(
+                    "No hay cupos disponibles para habilitar este administrador.",
+                    "error",
+                )
+                return redirect(url_for("core.editar_usuario", usuario_id=usuario.id))
+
+        try:
+            avatar_cargado = save_user_avatar(request.files.get("avatar_archivo"))
+        except UserAvatarError as error:
+            flash(str(error), "error")
+            return redirect(url_for("core.editar_usuario", usuario_id=usuario.id))
+
+        avatar_seleccionado = request.form.get("avatar", "")
+        if avatar_seleccionado and avatar_seleccionado not in USER_AVATARS:
+            remove_user_avatar(avatar_cargado[1] if avatar_cargado else None)
+            flash("Seleccioná uno de los avatares disponibles.", "error")
+            return redirect(url_for("core.editar_usuario", usuario_id=usuario.id))
+
+        usuario.username = username
+        usuario.nombre = request.form.get("nombre", "").strip() or None
+        usuario.apellido = request.form.get("apellido", "").strip() or None
+        usuario.email = email or None
+        usuario.telefono = request.form.get("telefono", "").strip() or None
+        usuario.legajo = request.form.get("legajo", "").strip() or None
+        usuario.activo = activo_solicitado
+
+        password = request.form.get("password", "")
+        if password:
+            usuario.set_password(password)
+
+        if avatar_cargado:
+            usuario.avatar = avatar_cargado[0]
+        elif avatar_seleccionado:
+            usuario.avatar = avatar_seleccionado
+        elif usuario.avatar not in USER_AVATARS and not (
+            usuario.avatar and usuario.avatar.startswith("uploads/avatars/")
+        ):
+            usuario.avatar = DEFAULT_USER_AVATAR
+
+        if usuario.rol == "administrador":
+            for permiso, habilitado in _permisos_desde_formulario(request.form).items():
+                setattr(usuario, permiso, habilitado)
+        if marca is not None:
+            _guardar_marca_cliente(usuario.id, marca)
+
+        try:
+            db.session.commit()
+        except SQLAlchemyError:
+            db.session.rollback()
+            remove_user_avatar(avatar_cargado[1] if avatar_cargado else None)
+            raise
+
+        if usuario.avatar != avatar_anterior:
+            _eliminar_avatar_reemplazado(avatar_anterior)
+        flash(f"Cuenta de {usuario.username} actualizada.", "success")
+        return redirect(url_for("core.usuarios"))
+
+    permisos_actuales = {
+        permiso: bool(getattr(usuario, permiso, False))
+        for permiso in PERMISOS_ADMINISTRADOR_NEGOCIO
+    }
+    return render_template(
+        "gestionar_usuario.html",
+        config=current_app.config,
+        user=current_user,
+        usuario=usuario,
+        modo="editar",
+        avatares=USER_AVATARS,
+        nombres_avatares=AVATAR_LABELS,
+        avatar_actual=_avatar_actual_para_usuario(usuario),
+        plan_actual=usuario.plan,
+        tenant_id=get_tenant_id(),
+        roles_disponibles={},
+        permisos_nombres=PERMISOS_ADMINISTRADOR_NEGOCIO,
+        permisos_actuales=permisos_actuales,
+        marca_actual=_marca_actual_cliente(usuario.id),
     )
 
 
@@ -613,7 +949,12 @@ def configurar_cliente(usuario_id):
 def clientes():
     db_sess = get_db_session()
     try:
-        lista = db_sess.query(Cliente).all()
+        lista = (
+            db_sess.query(Cliente)
+            .filter(Cliente.es_consumidor_final.is_(False))
+            .order_by(Cliente.nombre, Cliente.apellido)
+            .all()
+        )
     finally:
         db_sess.close()
     return render_template(
@@ -631,6 +972,14 @@ def crear_cliente():
         cuit = request.form.get("cuit", "").strip()
         direccion = request.form.get("direccion", "").strip()
         empresa = request.form.get("empresa", "").strip()
+        avatar = request.form.get("avatar", DEFAULT_USER_AVATAR)
+
+        if cuit == CONSUMIDOR_FINAL_CUIT:
+            flash("Ese CUIT/CUIL está reservado para Consumidor final.", "error")
+            return redirect(url_for("core.crear_cliente"))
+        if avatar not in PREDEFINED_AVATARS:
+            flash("Seleccioná uno de los avatares disponibles.", "error")
+            return redirect(url_for("core.crear_cliente"))
 
         db_sess = get_db_session()
         try:
@@ -643,6 +992,7 @@ def crear_cliente():
                 cuit=cuit,
                 direccion=direccion,
                 empresa=empresa,
+                avatar=avatar,
             )
             db_sess.add(nuevo)
             db_sess.commit()
@@ -652,7 +1002,11 @@ def crear_cliente():
         return redirect(url_for("core.clientes"))
 
     return render_template(
-        "crear_cliente.html", config=current_app.config, user=current_user
+        "crear_cliente.html",
+        config=current_app.config,
+        user=current_user,
+        avatares=PREDEFINED_AVATARS,
+        nombres_avatares=AVATAR_LABELS,
     )
 
 
@@ -746,6 +1100,30 @@ def _parsear_dinero(valor):
         raise ValueError("Ingresá un monto válido.") from error
 
 
+def _parsear_porcentaje(valor):
+    try:
+        porcentaje = Decimal((valor or "0").replace(",", "."))
+        if not porcentaje.is_finite() or porcentaje < 0 or porcentaje > 100:
+            raise ValueError("El porcentaje debe estar entre 0 y 100.")
+        return porcentaje.quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+    except InvalidOperation as error:
+        raise ValueError("Ingresá un porcentaje válido.") from error
+
+
+def _autorizacion_sobreventa_valida(tenant_id, password):
+    if not password or tenant_id is None:
+        return False
+
+    propietario = Usuario.query.filter_by(
+        id=tenant_id, rol="cliente", activo=True
+    ).first()
+    administradores = Usuario.query.filter_by(
+        rol="administrador", tenant_id=tenant_id, activo=True
+    ).all()
+    supervisores = ([propietario] if propietario else []) + administradores
+    return any(supervisor.check_password(password) for supervisor in supervisores)
+
+
 def _efectivo_esperado(db_sess, caja):
     efectivo_ventas = (
         db_sess.query(func.coalesce(func.sum(PagoVentaPOS.monto), 0.0))
@@ -761,13 +1139,12 @@ def _efectivo_esperado(db_sess, caja):
     ).quantize(CENTAVOS, rounding=ROUND_HALF_UP)
 
 
-def _ids_cajeros_tenant(tenant_id):
-    return [
-        cajero_id
-        for (cajero_id,) in db.session.query(Usuario.id)
-        .filter_by(rol="cajero", tenant_id=tenant_id)
-        .all()
-    ]
+def _ids_operadores_tenant(tenant_id):
+    cajeros = db.session.query(Usuario.id).filter_by(rol="cajero", tenant_id=tenant_id)
+    administradores = db.session.query(Usuario.id).filter_by(
+        rol="administrador", tenant_id=tenant_id, puede_operar_caja=True
+    )
+    return [user_id for (user_id,) in cajeros.union(administradores).all()]
 
 
 def _usuarios_caja_disponibles(tenant_id):
@@ -782,18 +1159,32 @@ def _usuarios_caja_disponibles(tenant_id):
         .order_by(Usuario.username)
         .all()
     )
-    if current_user.rol == "cajero":
-        return [current_user] if current_user.activo else []
+    usuarios.extend(
+        Usuario.query.filter_by(
+            rol="administrador",
+            tenant_id=tenant_id,
+            activo=True,
+            puede_operar_caja=True,
+        )
+        .order_by(Usuario.username)
+        .all()
+    )
+    if current_user.rol in ("cajero", "administrador"):
+        return (
+            [current_user]
+            if current_user.activo and current_user.puede_operar_caja
+            else []
+        )
     return usuarios
 
 
 def _usuario_puede_operar_caja(caja):
     if current_user.rol == "admin":
         return True
-    if current_user.rol == "cajero":
-        return caja.cajero_id == current_user.id
+    if current_user.rol in ("cajero", "administrador"):
+        return caja.cajero_id == current_user.id and current_user.puede_operar_caja
     if current_user.rol == "cliente":
-        ids_permitidos = [current_user.id, *_ids_cajeros_tenant(current_user.id)]
+        ids_permitidos = [current_user.id, *_ids_operadores_tenant(current_user.id)]
         return caja.cajero_id in ids_permitidos
     return False
 
@@ -840,7 +1231,9 @@ def _caja_operativa(db_sess):
 
 @core_bp.route("/cajas")
 @login_required
-@rol_requerido("admin", "cliente", "cajero")
+@rol_requerido(
+    "admin", "cliente", "administrador", "cajero", permiso="puede_operar_caja"
+)
 def cajas():
     if not _pos_tiene_tenant_activo():
         return redirect(url_for("core.panel"))
@@ -848,12 +1241,12 @@ def cajas():
     db_sess = get_db_session()
     try:
         consulta = db_sess.query(Caja)
-        if current_user.rol == "cajero":
+        if current_user.rol in ("cajero", "administrador"):
             consulta = consulta.filter_by(cajero_id=current_user.id)
         elif current_user.rol == "cliente":
             consulta = consulta.filter(
                 Caja.cajero_id.in_(
-                    [current_user.id, *_ids_cajeros_tenant(current_user.id)]
+                    [current_user.id, *_ids_operadores_tenant(current_user.id)]
                 )
             )
         abiertas = consulta.filter(Caja.cerrada_en.is_(None)).order_by(
@@ -902,7 +1295,9 @@ def cajas():
 
 @core_bp.route("/cajas/abrir", methods=["POST"])
 @login_required
-@rol_requerido("admin", "cliente", "cajero")
+@rol_requerido(
+    "admin", "cliente", "administrador", "cajero", permiso="puede_operar_caja"
+)
 def abrir_caja():
     if not _pos_tiene_tenant_activo():
         return redirect(url_for("core.panel"))
@@ -919,7 +1314,11 @@ def abrir_caja():
         cajero
         and (
             (cajero.rol == "cliente" and cajero.id == tenant_id)
-            or (cajero.rol == "cajero" and cajero.tenant_id == tenant_id)
+            or (
+                cajero.rol in ("cajero", "administrador")
+                and cajero.tenant_id == tenant_id
+                and cajero.puede_operar_caja
+            )
         )
     )
     if (
@@ -929,7 +1328,7 @@ def abrir_caja():
     ):
         flash("Cajero o contraseña incorrectos para este negocio.", "error")
         return redirect(url_for("core.cajas"))
-    if current_user.rol == "cajero" and cajero.id != current_user.id:
+    if current_user.rol in ("cajero", "administrador") and cajero.id != current_user.id:
         abort(403)
 
     try:
@@ -969,7 +1368,9 @@ def abrir_caja():
 
 @core_bp.route("/cajas/<int:caja_id>/cerrar", methods=["POST"])
 @login_required
-@rol_requerido("admin", "cliente", "cajero")
+@rol_requerido(
+    "admin", "cliente", "administrador", "cajero", permiso="puede_operar_caja"
+)
 def cerrar_caja(caja_id):
     if not _pos_tiene_tenant_activo():
         return redirect(url_for("core.panel"))
@@ -1016,7 +1417,9 @@ def cerrar_caja(caja_id):
 
 @core_bp.route("/cajas/<int:caja_id>/seleccionar", methods=["POST"])
 @login_required
-@rol_requerido("admin", "cliente", "cajero")
+@rol_requerido(
+    "admin", "cliente", "administrador", "cajero", permiso="puede_operar_caja"
+)
 def seleccionar_caja(caja_id):
     if not _pos_tiene_tenant_activo():
         return redirect(url_for("core.panel"))
@@ -1471,7 +1874,9 @@ def estadisticas_cajeros():
 
 @core_bp.route("/punto-de-venta")
 @login_required
-@rol_requerido("admin", "cliente", "cajero")
+@rol_requerido(
+    "admin", "cliente", "administrador", "cajero", permiso="puede_operar_caja"
+)
 def punto_de_venta():
     if not _pos_tiene_tenant_activo():
         return redirect(url_for("core.panel"))
@@ -1483,7 +1888,27 @@ def punto_de_venta():
             flash("Abrí o seleccioná una caja antes de iniciar una venta.", "error")
             return redirect(url_for("core.cajas"))
 
-        clientes_lista = db_sess.query(Cliente).order_by(Cliente.nombre).all()
+        cliente_consumidor_final = (
+            db_sess.query(Cliente).filter_by(es_consumidor_final=True).first()
+        )
+        if cliente_consumidor_final is None:
+            cliente_consumidor_final = Cliente(
+                nombre="Consumidor",
+                apellido="Final",
+                cuit=CONSUMIDOR_FINAL_CUIT,
+                es_consumidor_final=True,
+            )
+            db_sess.add(cliente_consumidor_final)
+            db_sess.commit()
+            db_sess.refresh(caja)
+            if db_sess is db.session:
+                # The shared session also expires Flask-Login's user on commit.
+                db_sess.refresh(current_user._get_current_object())
+        clientes_lista = (
+            db_sess.query(Cliente)
+            .order_by(Cliente.es_consumidor_final.desc(), Cliente.nombre)
+            .all()
+        )
         almacenes_lista = db_sess.query(Almacen).order_by(Almacen.nombre).all()
         productos_en_almacen = (
             db_sess.query(ProductoAlmacen)
@@ -1492,7 +1917,7 @@ def punto_de_venta():
                 joinedload(ProductoAlmacen.producto),
                 joinedload(ProductoAlmacen.almacen),
             )
-            .filter(Producto.activo.is_(True), ProductoAlmacen.cantidad > 0)
+            .filter(Producto.activo.is_(True))
             .order_by(Producto.nombre, ProductoAlmacen.almacen_id)
             .all()
         )
@@ -1514,7 +1939,9 @@ def punto_de_venta():
 
 @core_bp.route("/punto-de-venta/registrar", methods=["POST"])
 @login_required
-@rol_requerido("admin", "cliente", "cajero")
+@rol_requerido(
+    "admin", "cliente", "administrador", "cajero", permiso="puede_operar_caja"
+)
 def registrar_venta_pos():
     if not _pos_tiene_tenant_activo():
         return redirect(url_for("core.panel"))
@@ -1554,9 +1981,24 @@ def registrar_venta_pos():
     try:
         debito = _parsear_dinero(request.form.get("debito"))
         efectivo_entregado = _parsear_dinero(request.form.get("efectivo_entregado"))
+        descuento_porcentaje = _parsear_porcentaje(
+            request.form.get("descuento_porcentaje")
+        )
+        descuento_fijo = _parsear_dinero(request.form.get("descuento_fijo"))
     except ValueError:
-        flash("Ingresá importes válidos para efectivo y débito.", "error")
+        flash("Ingresá importes válidos para el pago y los descuentos.", "error")
         return redirect(url_for("core.punto_de_venta"))
+
+    if descuento_porcentaje > 0 and descuento_fijo > 0:
+        flash("Elegí un descuento porcentual o un importe fijo, no ambos.", "error")
+        return redirect(url_for("core.punto_de_venta"))
+
+    incluir_iva_valores = request.form.getlist("incluir_iva")
+    incluir_iva_valor = incluir_iva_valores[-1] if incluir_iva_valores else "1"
+    if incluir_iva_valor not in ("0", "1"):
+        flash("La opción de IVA no es válida.", "error")
+        return redirect(url_for("core.punto_de_venta"))
+    incluir_iva = incluir_iva_valor == "1"
 
     db_sess = get_db_session()
     try:
@@ -1570,6 +2012,7 @@ def registrar_venta_pos():
 
         lineas = []
         subtotal = Decimal("0.00")
+        requiere_autorizacion = False
         for (almacen_id, producto_id), cantidad in cantidades.items():
             asignacion = (
                 db_sess.query(ProductoAlmacen)
@@ -1589,12 +2032,7 @@ def registrar_venta_pos():
                 flash("Un producto ya no está disponible en el almacén.", "error")
                 return redirect(url_for("core.punto_de_venta"))
             if asignacion.cantidad < cantidad:
-                flash(
-                    f"Stock insuficiente para {asignacion.producto.nombre} "
-                    f"en {asignacion.almacen.nombre}.",
-                    "error",
-                )
-                return redirect(url_for("core.punto_de_venta"))
+                requiere_autorizacion = True
             precio = Decimal(str(asignacion.producto.precio)).quantize(
                 CENTAVOS, rounding=ROUND_HALF_UP
             )
@@ -1613,13 +2051,32 @@ def registrar_venta_pos():
                     "cantidad": cantidad,
                     "precio": precio,
                     "subtotal": subtotal_linea,
+                    "stock_disponible": asignacion.cantidad,
                 }
             )
 
-        iva = (subtotal * IVA_POS_PORCENTAJE / Decimal("100")).quantize(
+        if requiere_autorizacion and not _autorizacion_sobreventa_valida(
+            get_tenant_id(), request.form.get("supervisor_password", "")
+        ):
+            flash(
+                "Stock insuficiente. Se requiere la clave válida del dueño o "
+                "administrador del negocio para autorizar la sobreventa.",
+                "error",
+            )
+            return redirect(url_for("core.punto_de_venta"))
+
+        if descuento_fijo > subtotal:
+            flash("El descuento fijo no puede superar el subtotal neto.", "error")
+            return redirect(url_for("core.punto_de_venta"))
+        descuento = descuento_fijo or (
+            subtotal * descuento_porcentaje / Decimal("100")
+        ).quantize(CENTAVOS, rounding=ROUND_HALF_UP)
+        subtotal_con_descuento = subtotal - descuento
+        iva_porcentaje = IVA_POS_PORCENTAJE if incluir_iva else Decimal("0")
+        iva = (subtotal_con_descuento * iva_porcentaje / Decimal("100")).quantize(
             CENTAVOS, rounding=ROUND_HALF_UP
         )
-        total = subtotal + iva
+        total = subtotal_con_descuento + iva
         if debito > total:
             flash("El importe de débito no puede superar el total.", "error")
             return redirect(url_for("core.punto_de_venta"))
@@ -1633,21 +2090,25 @@ def registrar_venta_pos():
         cambio = efectivo_entregado - efectivo_aplicado
 
         for linea in lineas:
-            stock_actualizado = (
-                db_sess.query(ProductoAlmacen)
-                .filter(
-                    ProductoAlmacen.almacen_id == linea["almacen_id"],
-                    ProductoAlmacen.producto_id == linea["producto_id"],
-                    ProductoAlmacen.cantidad >= linea["cantidad"],
+            consulta_stock = db_sess.query(ProductoAlmacen).filter(
+                ProductoAlmacen.almacen_id == linea["almacen_id"],
+                ProductoAlmacen.producto_id == linea["producto_id"],
+            )
+            if requiere_autorizacion:
+                consulta_stock = consulta_stock.filter(
+                    ProductoAlmacen.cantidad == linea["stock_disponible"]
                 )
-                .update(
-                    {
-                        ProductoAlmacen.cantidad: (
-                            ProductoAlmacen.cantidad - linea["cantidad"]
-                        )
-                    },
-                    synchronize_session=False,
+            else:
+                consulta_stock = consulta_stock.filter(
+                    ProductoAlmacen.cantidad >= linea["cantidad"]
                 )
+            stock_actualizado = consulta_stock.update(
+                {
+                    ProductoAlmacen.cantidad: (
+                        ProductoAlmacen.cantidad - linea["cantidad"]
+                    )
+                },
+                synchronize_session=False,
             )
             if stock_actualizado != 1:
                 db_sess.rollback()
@@ -1663,7 +2124,8 @@ def registrar_venta_pos():
             cajero_id=caja.cajero_id,
             cajero_username=caja.cajero_username,
             subtotal=float(subtotal),
-            iva_porcentaje=float(IVA_POS_PORCENTAJE),
+            descuento=float(descuento),
+            iva_porcentaje=float(iva_porcentaje),
             iva=float(iva),
             total=float(total),
             efectivo_entregado=float(efectivo_entregado),
@@ -1702,13 +2164,15 @@ def registrar_venta_pos():
             f"{linea['asignacion'].producto.nombre} x {linea['cantidad']}"
             for linea in lineas
         )
+        detalle_impuestos = "IVA 21% incluido." if incluir_iva else "Venta sin IVA."
         db_sess.add(
             Movimiento(
                 cliente_id=cliente_id,
                 tipo="venta",
                 monto=float(total),
                 descripcion=(
-                    f"Venta POS #{venta.id}: {resumen_productos}. IVA 21% incluido."
+                    f"Venta POS #{venta.id}: {resumen_productos}. "
+                    f"{detalle_impuestos}"
                 )[:200],
             )
         )
@@ -1729,14 +2193,18 @@ def registrar_venta_pos():
 
 @core_bp.route("/vender")
 @login_required
-@rol_requerido("admin", "cliente", "cajero")
+@rol_requerido(
+    "admin", "cliente", "administrador", "cajero", permiso="puede_operar_caja"
+)
 def vender():
     return redirect(url_for("core.punto_de_venta"))
 
 
 @core_bp.route("/vender/registrar", methods=["POST"])
 @login_required
-@rol_requerido("admin", "cliente", "cajero")
+@rol_requerido(
+    "admin", "cliente", "administrador", "cajero", permiso="puede_operar_caja"
+)
 def registrar_venta():
     flash("Usá el Punto de venta y registrá la operación en una caja abierta.", "error")
     return redirect(url_for("core.punto_de_venta"))
@@ -1747,17 +2215,23 @@ def registrar_venta():
 def productos():
     db_sess = get_db_session()
     try:
-        lista = db_sess.query(Producto).filter_by(activo=True).all()
+        lista = (
+            db_sess.query(Producto).filter_by(activo=True).order_by(Producto.id).all()
+        )
     finally:
         db_sess.close()
     return render_template(
-        "productos.html", config=current_app.config, user=current_user, productos=lista
+        "productos.html",
+        config=current_app.config,
+        user=current_user,
+        productos=lista,
+        paginas_productos=max(1, (len(lista) + 9) // 10),
     )
 
 
 @core_bp.route("/productos/crear", methods=["GET", "POST"])
 @login_required
-@rol_requerido("admin", "cliente")
+@rol_requerido("admin", "cliente", "administrador", permiso="puede_crear_productos")
 def crear_producto():
     if request.method == "POST":
         nombre = request.form.get("nombre", "").strip()

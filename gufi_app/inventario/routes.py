@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from flask import (
@@ -17,6 +18,7 @@ from sqlalchemy.orm import joinedload
 from ..core.routes import get_db_session, get_plan_actual, get_tenant_id, rol_requerido
 from ..models import Almacen, Producto, ProductoAlmacen
 from ..product_images import ProductImageError, remove_product_image, save_product_image
+from ..user_avatars import AVATAR_LABELS, DEFAULT_USER_AVATAR, WAREHOUSE_AVATARS
 
 
 inventario_bp = Blueprint("inventario", __name__)
@@ -59,13 +61,21 @@ def dashboard():
 
 @inventario_bp.route("/almacenes/nuevo", methods=["GET", "POST"])
 @login_required
-@rol_requerido("admin", "cliente", "administrador")
+@rol_requerido("admin", "cliente", "administrador", permiso="puede_gestionar_stock")
 def crear_almacen():
     if request.method == "POST":
         nombre = request.form.get("nombre", "").strip()
         descripcion = request.form.get("descripcion", "").strip()
+        avatar = request.form.get("avatar", DEFAULT_USER_AVATAR)
+        color = request.form.get("color", "#1e3a8a").strip()
         if not nombre:
             flash("Ingresá un nombre para el almacén.", "error")
+            return redirect(url_for("inventario.crear_almacen"))
+        if avatar not in WAREHOUSE_AVATARS:
+            flash("Seleccioná uno de los avatares disponibles.", "error")
+            return redirect(url_for("inventario.crear_almacen"))
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+            flash("Seleccioná un color válido para el almacén.", "error")
             return redirect(url_for("inventario.crear_almacen"))
 
         db_sess = get_db_session()
@@ -85,7 +95,12 @@ def crear_almacen():
             if existente:
                 flash("Ya existe un almacén con ese nombre.", "error")
                 return redirect(url_for("inventario.crear_almacen"))
-            almacen = Almacen(nombre=nombre, descripcion=descripcion or None)
+            almacen = Almacen(
+                nombre=nombre,
+                descripcion=descripcion or None,
+                avatar=avatar,
+                color=color.lower(),
+            )
             db_sess.add(almacen)
             db_sess.commit()
         finally:
@@ -106,7 +121,12 @@ def crear_almacen():
             "error",
         )
         return redirect(url_for("inventario.dashboard"))
-    return render_template("inventario/crear_almacen.html")
+    return render_template(
+        "inventario/crear_almacen.html",
+        avatares=WAREHOUSE_AVATARS,
+        nombres_avatares=AVATAR_LABELS,
+        avatar_predeterminado=DEFAULT_USER_AVATAR,
+    )
 
 
 @inventario_bp.route("/almacenes/<int:almacen_id>")
@@ -149,7 +169,7 @@ def detalle_almacen(almacen_id):
 
 @inventario_bp.route("/almacenes/<int:almacen_id>/productos/agregar", methods=["POST"])
 @login_required
-@rol_requerido("admin", "cliente", "administrador")
+@rol_requerido("admin", "cliente", "administrador", permiso="puede_gestionar_stock")
 def agregar_producto(almacen_id):
     try:
         producto_id = int(request.form.get("producto_id", ""))
@@ -193,7 +213,12 @@ def agregar_producto(almacen_id):
 
 @inventario_bp.route("/almacenes/<int:almacen_id>/productos/nuevo", methods=["POST"])
 @login_required
-@rol_requerido("admin", "cliente", "administrador")
+@rol_requerido(
+    "admin",
+    "cliente",
+    "administrador",
+    permiso=("puede_crear_productos", "puede_gestionar_stock"),
+)
 def crear_producto_en_almacen(almacen_id):
     nombre = request.form.get("nombre", "").strip()
     descripcion = request.form.get("descripcion", "").strip()
@@ -256,7 +281,7 @@ def crear_producto_en_almacen(almacen_id):
     methods=["POST"],
 )
 @login_required
-@rol_requerido("admin", "cliente", "administrador")
+@rol_requerido("admin", "cliente", "administrador", permiso="puede_gestionar_stock")
 def actualizar_cantidad(almacen_id, producto_id):
     try:
         cantidad = int(request.form.get("cantidad", ""))
@@ -290,7 +315,7 @@ def actualizar_cantidad(almacen_id, producto_id):
     methods=["POST"],
 )
 @login_required
-@rol_requerido("admin", "cliente", "administrador")
+@rol_requerido("admin", "cliente", "administrador", permiso="puede_gestionar_stock")
 def quitar_producto(almacen_id, producto_id):
     db_sess = get_db_session()
     try:

@@ -57,7 +57,7 @@
             </section>
         {% endif %}
 
-        {% if user.rol != "cajero" or not caja_propia %}
+        {% if user.rol not in ["cajero", "administrador"] or not caja_propia %}
             <section class="panel">
                 <h2>Iniciar caja</h2>
                 <p>Seleccioná el cajero y confirmá su contraseña. Cada cajero puede tener una caja abierta; distintos cajeros pueden operar en paralelo.</p>
@@ -67,7 +67,7 @@
                         <select id="cajero_id" name="cajero_id" required>
                             <option value="">-- Seleccionar cajero --</option>
                             {% for cajero in usuarios_caja %}
-                                <option value="{{ cajero.id }}">{{ cajero.username }}{% if cajero.rol == "cliente" %} (dueño del negocio){% endif %}</option>
+                                <option value="{{ cajero.id }}">{{ cajero.username }}{% if cajero.rol == "cliente" %} (dueño del negocio){% elif cajero.rol == "administrador" %} (administrador){% endif %}</option>
                             {% endfor %}
                         </select>
                         <label for="cajero_password">Contraseña del cajero</label>
@@ -117,7 +117,7 @@
                                                     {{ "Caja activa" if caja_activa and caja_activa.id == caja.id else "Usar para vender" }}
                                                 </button>
                                             </form>
-                                            {% if user.rol != "cajero" or caja.cajero_id == user.id %}
+                                            {% if user.rol not in ["cajero", "administrador"] or caja.cajero_id == user.id %}
                                             <form method="post" action="{{ url_for('core.cerrar_caja', caja_id=caja.id) }}">
                                                 <label for="efectivo_contado_{{ caja.id }}">Efectivo contado (ARS $)</label>
                                                 <input id="efectivo_contado_{{ caja.id }}" name="efectivo_contado" type="number" min="0" step="0.01" required>

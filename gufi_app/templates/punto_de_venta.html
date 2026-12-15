@@ -36,10 +36,24 @@
         .estado { color: #475569; }
         .vacio { padding: 20px; color: #64748b; text-align: center; }
         .acciones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+        .stock-disponible { min-height: 2rem; margin: 10px 0 0; color: #1e3a8a; font-size: 1.1rem; }
+        .stock-disponible.sin-seleccion { visibility: hidden; }
+        .stock-disponible strong { font-size: 1.5rem; }
+        .stock-disponible.sin-stock { color: #b91c1c; }
+        .control-iva { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; }
+        .control-iva input { width: 22px; height: 22px; }
+        .descuento-aviso { min-height: 1.25em; }
+        dialog { width: min(420px, calc(100% - 28px)); padding: 22px; border: 0; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+        dialog::backdrop { background: rgba(15, 23, 42, .55); }
+        dialog form { display: grid; gap: 12px; }
+        dialog h2 { margin: 0; }
+        dialog .acciones { justify-content: flex-end; }
         @media (max-width: 700px) {
             body { padding: 12px; }
             header { flex-wrap: wrap; }
             .tabla { overflow-x: auto; }
+            .panel { padding: 17px; }
+            .grid { grid-template-columns: minmax(0, 1fr); }
         }
     </style>
     <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
@@ -57,7 +71,20 @@
     <main>
         {% include "_notificaciones_modal.html" %}
 
+        <form id="ventaForm" method="post" action="{{ url_for('core.registrar_venta_pos') }}">
         <section class="panel">
+            <label for="clienteId">Cliente</label>
+            <select id="clienteId" name="cliente_id" required>
+                {% for cliente in clientes %}
+                    <option value="{{ cliente.id }}" {% if cliente.es_consumidor_final %}selected{% endif %}>
+                        {% if cliente.es_consumidor_final %}
+                            Consumidor final
+                        {% else %}
+                            {{ cliente.nombre }} {{ cliente.apellido }}{% if cliente.empresa %} — {{ cliente.empresa }}{% endif %}
+                        {% endif %}
+                    </option>
+                {% endfor %}
+            </select>
             <p class="estado">
                 Cambio inicial: <strong>{{ caja.monto_inicial|ars }}</strong> ·
                 Efectivo esperado en caja: <strong id="efectivoEnCaja">{{ efectivo_esperado|ars }}</strong>
@@ -83,30 +110,32 @@
                                     data-precio="{{ item.producto.precio }}"
                                     data-nombre="{{ item.producto.nombre }}"
                                     data-almacen-nombre="{{ item.almacen.nombre }}">
-                                {{ item.producto.nombre }} — {{ item.producto.precio|ars }}
-                                (stock: {{ item.cantidad }}, {{ item.almacen.nombre }})
+                                {{ item.producto_id }} — {{ item.producto.nombre }} — {{ item.producto.precio|ars }}
                             </option>
                         {% endfor %}
                     </select>
                 </div>
                 <div>
                     <label for="cantidadInput">Cantidad</label>
-                    <input id="cantidadInput" type="number" min="1" step="1" value="1">
+                    <input id="cantidadInput" type="number" min="1" step="1" value="1" aria-keyshortcuts="Enter">
                 </div>
                 <div>
                     <button class="secundario" id="agregarProducto" type="button">Agregar producto</button>
                 </div>
             </div>
+            <p id="stockProducto" class="stock-disponible sin-seleccion" aria-live="polite" aria-hidden="true">
+                Stock disponible: <strong id="stockCantidad">—</strong>
+            </p>
             {% if not productos_en_almacen %}
                 <p class="vacio">No hay productos con stock. Cargá stock desde Inventario para poder vender.</p>
             {% endif %}
             <p id="avisoProducto" class="estado" aria-live="polite"></p>
         </section>
 
-        <form id="ventaForm" method="post" action="{{ url_for('core.registrar_venta_pos') }}">
             <section class="panel">
                 <h2>Productos de la venta</h2>
                 <input type="hidden" name="items_json" id="itemsJson" value="[]">
+                <input type="hidden" name="supervisor_password" id="supervisorPassword" value="">
                 <div class="tabla">
                     <table>
                         <thead>
@@ -120,23 +149,38 @@
                         </tbody>
                     </table>
                 </div>
+            </section>
+
+            <section class="panel">
+                <h2>Impuestos y descuentos</h2>
+                <input type="hidden" name="incluir_iva" value="0">
+                <label class="control-iva" for="incluirIva">
+                    <input id="incluirIva" name="incluir_iva" type="checkbox" value="1" checked>
+                    Aplicar IVA del 21%
+                </label>
+                <div class="grid">
+                    <div>
+                        <label for="descuentoPorcentaje">Descuento porcentual (%)</label>
+                        <input id="descuentoPorcentaje" name="descuento_porcentaje" type="number" min="0" max="100" step="0.01" value="0">
+                    </div>
+                    <div>
+                        <label for="descuentoFijo">Descuento fijo (ARS $)</label>
+                        <input id="descuentoFijo" name="descuento_fijo" type="number" min="0" step="0.01" value="0">
+                    </div>
+                </div>
+                <p id="descuentoAviso" class="error descuento-aviso" aria-live="polite"></p>
+                <p>Elegí un solo tipo de descuento. Se aplica sobre el subtotal neto antes del IVA.</p>
                 <div class="totales">
                     <p><span>Subtotal neto</span><strong id="subtotal">ARS $ 0,00</strong></p>
-                    <p><span>IVA 21%</span><strong id="iva">ARS $ 0,00</strong></p>
+                    <p><span>Descuento</span><strong id="descuento">ARS $ 0,00</strong></p>
+                    <p><span id="ivaEtiqueta">IVA 21%</span><strong id="iva">ARS $ 0,00</strong></p>
                     <p class="total"><span>Total</span><strong id="total">ARS $ 0,00</strong></p>
                 </div>
             </section>
 
             <section class="panel">
-                <h2>Cliente y medios de pago</h2>
-                <label for="clienteId">Cliente</label>
-                <select id="clienteId" name="cliente_id" required>
-                    <option value="">-- Seleccionar cliente --</option>
-                    {% for cliente in clientes %}
-                        <option value="{{ cliente.id }}">{{ cliente.nombre }} {{ cliente.apellido }}{% if cliente.empresa %} — {{ cliente.empresa }}{% endif %}</option>
-                    {% endfor %}
-                </select>
-                <p>El precio de los productos es neto. El sistema agrega el 21% de IVA. Podés dividir el pago entre efectivo y débito.</p>
+                <h2>Medios de pago</h2>
+                <p>El precio de los productos es neto. Podés aplicar IVA y dividir el pago entre efectivo y débito.</p>
                 <div class="grid">
                     <div>
                         <label for="efectivoEntregado">Efectivo entregado (ARS $)</label>
@@ -155,20 +199,45 @@
             </section>
         </form>
     </main>
+    <dialog id="autorizacionSobreventa" aria-labelledby="tituloAutorizacion">
+        <form id="formAutorizacion">
+            <h2 id="tituloAutorizacion">Autorizar sobreventa</h2>
+            <p>La cantidad supera el stock disponible. Ingresá la clave del dueño o administrador del negocio.</p>
+            <label for="claveSupervisor">Clave del dueño o administrador</label>
+            <input id="claveSupervisor" type="password" autocomplete="current-password" required>
+            <div class="acciones">
+                <button type="button" class="secundario" id="cancelarAutorizacion">Cancelar</button>
+                <button type="submit">Autorizar</button>
+            </div>
+        </form>
+    </dialog>
     <script>
         const almacenSelect = document.getElementById('almacenSelect');
         const productoSelect = document.getElementById('productoSelect');
         const cantidadInput = document.getElementById('cantidadInput');
         const agregarProducto = document.getElementById('agregarProducto');
         const avisoProducto = document.getElementById('avisoProducto');
+        const stockProducto = document.getElementById('stockProducto');
+        const stockCantidad = document.getElementById('stockCantidad');
         const carritoBody = document.getElementById('carrito');
         const itemsJson = document.getElementById('itemsJson');
+        const supervisorPassword = document.getElementById('supervisorPassword');
         const efectivoInput = document.getElementById('efectivoEntregado');
         const debitoInput = document.getElementById('debito');
         const estadoPago = document.getElementById('estadoPago');
+        const incluirIva = document.getElementById('incluirIva');
+        const descuentoPorcentaje = document.getElementById('descuentoPorcentaje');
+        const descuentoFijo = document.getElementById('descuentoFijo');
+        const descuentoAviso = document.getElementById('descuentoAviso');
+        const autorizacionDialog = document.getElementById('autorizacionSobreventa');
+        const autorizacionForm = document.getElementById('formAutorizacion');
+        const claveSupervisor = document.getElementById('claveSupervisor');
         const efectivoActualCentavos = Math.round(Number({{ efectivo_esperado }}) * 100);
         const cart = [];
         let totalCentavos = 0;
+        let calculoValido = true;
+        let errorDescuento = '';
+        let resolverClaveSupervisor = null;
         const formatoARS = new Intl.NumberFormat('es-AR', {
             style: 'currency',
             currency: 'ARS'
@@ -176,6 +245,21 @@
 
         function dinero(centavos) {
             return formatoARS.format(centavos / 100);
+        }
+
+        function mostrarStockProducto() {
+            const opcion = productoSelect.options[productoSelect.selectedIndex];
+            if (!almacenSelect.value || !opcion || !opcion.dataset.stock) {
+                stockProducto.classList.add('sin-seleccion');
+                stockProducto.classList.remove('sin-stock');
+                stockProducto.setAttribute('aria-hidden', 'true');
+                return;
+            }
+            const stock = parseInt(opcion.dataset.stock, 10);
+            stockCantidad.textContent = String(stock);
+            stockProducto.classList.toggle('sin-stock', stock <= 0);
+            stockProducto.classList.remove('sin-seleccion');
+            stockProducto.setAttribute('aria-hidden', 'false');
         }
 
         function filtrarProductos() {
@@ -191,6 +275,24 @@
                 seleccion.dataset.almacenId !== almacenId) {
                 productoSelect.value = '';
             }
+            mostrarStockProducto();
+        }
+
+        function solicitarClaveSupervisor() {
+            return new Promise(resolve => {
+                resolverClaveSupervisor = resolve;
+                claveSupervisor.value = '';
+                autorizacionDialog.showModal();
+                claveSupervisor.focus();
+            });
+        }
+
+        function cerrarAutorizacion(password) {
+            if (!resolverClaveSupervisor) return;
+            const resolver = resolverClaveSupervisor;
+            resolverClaveSupervisor = null;
+            autorizacionDialog.close();
+            resolver(password);
         }
 
         function renderizar() {
@@ -229,10 +331,40 @@
                 action.appendChild(remove);
             });
 
-            const ivaCentavos = Math.round(subtotalCentavos * 21 / 100);
-            totalCentavos = subtotalCentavos + ivaCentavos;
+            const porcentaje = Number(descuentoPorcentaje.value || 0);
+            const importeFijo = Math.round(Number(descuentoFijo.value || 0) * 100);
+            calculoValido = true;
+            errorDescuento = '';
+            let descuentoCentavos = 0;
+            if (!Number.isFinite(porcentaje) || porcentaje < 0 || porcentaje > 100) {
+                calculoValido = false;
+                errorDescuento = 'El descuento porcentual debe estar entre 0 y 100.';
+            } else if (!Number.isFinite(importeFijo) || importeFijo < 0) {
+                calculoValido = false;
+                errorDescuento = 'Ingresá un importe de descuento válido.';
+            } else if (porcentaje > 0 && importeFijo > 0) {
+                calculoValido = false;
+                errorDescuento = 'Elegí un descuento porcentual o un importe fijo, no ambos.';
+            } else if (importeFijo > subtotalCentavos) {
+                calculoValido = false;
+                errorDescuento = 'El descuento fijo no puede superar el subtotal neto.';
+            } else if (porcentaje > 0) {
+                descuentoCentavos = Math.round(subtotalCentavos * porcentaje / 100);
+            } else {
+                descuentoCentavos = importeFijo;
+            }
+            descuentoAviso.textContent = errorDescuento;
+            const baseImponible = subtotalCentavos - descuentoCentavos;
+            const ivaCentavos = incluirIva.checked
+                ? Math.round(baseImponible * 21 / 100)
+                : 0;
+            totalCentavos = baseImponible + ivaCentavos;
             document.getElementById('subtotal').textContent = dinero(subtotalCentavos);
+            document.getElementById('descuento').textContent = dinero(descuentoCentavos);
             document.getElementById('iva').textContent = dinero(ivaCentavos);
+            document.getElementById('ivaEtiqueta').textContent = incluirIva.checked
+                ? 'IVA 21%'
+                : 'IVA (sin aplicar)';
             document.getElementById('total').textContent = dinero(totalCentavos);
             itemsJson.value = JSON.stringify(cart.map(item => ({
                 producto_id: item.productoId,
@@ -248,6 +380,11 @@
             const efectivoNecesario = totalCentavos - debitoCentavos;
             estadoPago.className = 'estado';
 
+            if (!calculoValido) {
+                estadoPago.textContent = errorDescuento;
+                estadoPago.className = 'invalido';
+                return;
+            }
             if (debitoCentavos > totalCentavos) {
                 estadoPago.textContent = 'El débito no puede superar el total.';
                 estadoPago.className = 'invalido';
@@ -266,7 +403,7 @@
                 dinero(efectivoActualCentavos + efectivoNecesario) + '.';
         }
 
-        agregarProducto.addEventListener('click', () => {
+        async function agregarProductoSeleccionado() {
             const opcion = productoSelect.options[productoSelect.selectedIndex];
             const cantidad = parseInt(cantidadInput.value, 10);
             if (!almacenSelect.value || !opcion || !opcion.dataset.almacenId) {
@@ -286,10 +423,14 @@
                 item.almacenId === parseInt(almacenSelect.value, 10)
             );
             const nuevaCantidad = cantidad + (existente ? existente.cantidad : 0);
-            if (nuevaCantidad > parseInt(opcion.dataset.stock, 10)) {
-                avisoProducto.textContent = 'La cantidad supera el stock disponible.';
-                window.showFlashModal(avisoProducto.textContent);
-                return;
+            const stock = parseInt(opcion.dataset.stock, 10);
+            if (nuevaCantidad > stock && !supervisorPassword.value) {
+                const password = await solicitarClaveSupervisor();
+                if (!password) {
+                    avisoProducto.textContent = 'Se canceló la autorización de sobreventa.';
+                    return;
+                }
+                supervisorPassword.value = password;
             }
 
             const item = existente || {
@@ -302,19 +443,54 @@
             };
             item.cantidad = nuevaCantidad;
             if (!existente) cart.push(item);
-            avisoProducto.textContent = '';
+            avisoProducto.textContent = nuevaCantidad > stock
+                ? 'Sobreventa pendiente de validación al cobrar.'
+                : '';
             renderizar();
+            productoSelect.value = '';
+            cantidadInput.value = '1';
+            mostrarStockProducto();
+            productoSelect.focus();
+        }
+
+        agregarProducto.addEventListener('click', agregarProductoSeleccionado);
+        cantidadInput.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                agregarProductoSeleccionado();
+            }
         });
 
+        autorizacionForm.addEventListener('submit', event => {
+            event.preventDefault();
+            cerrarAutorizacion(claveSupervisor.value);
+        });
+        document.getElementById('cancelarAutorizacion').addEventListener('click', () => {
+            cerrarAutorizacion(null);
+        });
+        autorizacionDialog.addEventListener('close', () => {
+            if (resolverClaveSupervisor) cerrarAutorizacion(null);
+        });
         almacenSelect.addEventListener('change', filtrarProductos);
+        productoSelect.addEventListener('change', mostrarStockProducto);
         efectivoInput.addEventListener('input', actualizarPago);
         debitoInput.addEventListener('input', actualizarPago);
+        incluirIva.addEventListener('change', renderizar);
+        descuentoPorcentaje.addEventListener('input', renderizar);
+        descuentoFijo.addEventListener('input', renderizar);
         document.getElementById('ventaForm').addEventListener('submit', event => {
             if (cart.length === 0) {
                 event.preventDefault();
                 estadoPago.textContent = 'Agregá al menos un producto.';
                 estadoPago.className = 'invalido';
                 window.showFlashModal(estadoPago.textContent);
+                return;
+            }
+            if (!calculoValido) {
+                event.preventDefault();
+                estadoPago.textContent = errorDescuento;
+                estadoPago.className = 'invalido';
+                window.showFlashModal(errorDescuento);
                 return;
             }
             const debitoCentavos = Math.round((Number(debitoInput.value) || 0) * 100);

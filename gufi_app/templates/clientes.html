@@ -20,6 +20,7 @@
     <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
+    {% include "_menu_sistema.html" %}
     <header>
         <div>
             <img src="{{ url_for('static', filename=config.LOGO) }}" alt="Logo">
@@ -51,7 +52,7 @@
             <tbody>
                 {% for c in clientes %}
                 <tr>
-                    <td><img class="avatar-cliente" src="{{ url_for('static', filename='cliente.png') }}" alt="Avatar de {{ c.nombre }}"></td>
+                    <td><img class="avatar-cliente" src="{{ static_image_url(c.avatar) }}" alt="Avatar de {{ c.nombre }}"></td>
                     <td>{{ c.id }}</td>
                     <td>{{ c.nombre }}</td>
                     <td>{{ c.apellido }}</td>
