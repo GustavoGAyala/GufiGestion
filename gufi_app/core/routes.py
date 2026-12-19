@@ -1,11 +1,11 @@
 import os
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import wraps
 from io import BytesIO
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from flask import (
     Blueprint,
@@ -367,10 +367,35 @@ def panel():
         user=current_user,
         resumen_panel=resumen_panel,
         estadisticas_cajeros_panel=estadisticas_cajeros_panel,
+        operaciones_cajeros_panel=sorted(
+            [
+                {
+                    **operacion,
+                    "cajero_index": indice,
+                    "cajero": cajero["nombre"],
+                    "negocio": cajero.get("negocio"),
+                }
+                for indice, cajero in enumerate(estadisticas_cajeros_panel)
+                for operacion in cajero.get("operaciones", [])
+            ],
+            key=lambda operacion: operacion["timestamp"],
+            reverse=True,
+        ),
         tenants=tenants,
         tenant_activo=session.get("tenant_activo"),
         plan=plan,
     )
+
+
+def _operacion_dashboard(venta):
+    hora_local = venta.creada_en + timedelta(hours=3)
+    return {
+        "id": venta.id,
+        "total": float(venta.total or 0),
+        "timestamp": hora_local.isoformat(timespec="seconds"),
+        "fecha": hora_local.strftime("%d/%m/%Y"),
+        "hora": hora_local.strftime("%H:%M"),
+    }
 
 
 def _estadisticas_por_cajero(db_sess, operadores):
@@ -380,6 +405,7 @@ def _estadisticas_por_cajero(db_sess, operadores):
             "id": operador.id,
             "nombre": operador.username,
             "negocio": None,
+            "operaciones": [],
             "ventas": 0.0,
             "cantidad_ventas": 0,
             "unidades": 0,
@@ -404,6 +430,13 @@ def _estadisticas_por_cajero(db_sess, operadores):
     ):
         por_id[cajero_id]["ventas"] = float(ventas or 0)
         por_id[cajero_id]["cantidad_ventas"] = int(cantidad or 0)
+
+    for venta in (
+        db_sess.query(VentaPOS)
+        .filter(VentaPOS.cajero_id.in_(operador_ids))
+        .order_by(VentaPOS.creada_en, VentaPOS.id)
+    ):
+        por_id[venta.cajero_id]["operaciones"].append(_operacion_dashboard(venta))
 
     for cajero_id, unidades in (
         db_sess.query(
@@ -1032,10 +1065,18 @@ def configurar_cliente(usuario_id):
 def clientes():
     db_sess = get_db_session()
     try:
+        _, creado = _obtener_consumidor_final(db_sess)
+        if creado:
+            db_sess.commit()
+            if db_sess is db.session:
+                db_sess.refresh(current_user._get_current_object())
         lista = (
             db_sess.query(Cliente)
-            .filter(Cliente.es_consumidor_final.is_(False))
-            .order_by(Cliente.nombre, Cliente.apellido)
+            .order_by(
+                Cliente.es_consumidor_final.asc(),
+                Cliente.nombre,
+                Cliente.apellido,
+            )
             .all()
         )
     finally:
@@ -1043,6 +1084,21 @@ def clientes():
     return render_template(
         "clientes.html", config=current_app.config, user=current_user, clientes=lista
     )
+
+
+def _obtener_consumidor_final(db_sess):
+    cliente = db_sess.query(Cliente).filter_by(es_consumidor_final=True).first()
+    if cliente is not None:
+        return cliente, False
+
+    cliente = Cliente(
+        nombre="Consumidor",
+        apellido="Final",
+        cuit=CONSUMIDOR_FINAL_CUIT,
+        es_consumidor_final=True,
+    )
+    db_sess.add(cliente)
+    return cliente, True
 
 
 @core_bp.route("/clientes/crear", methods=["GET", "POST"])
@@ -1549,6 +1605,7 @@ def _datos_estadisticas_globales_admin():
                     "nombre": cajero.username,
                     "negocio": negocio.username,
                     "tenant_id": negocio.id,
+                    "operaciones": [],
                     "ventas": 0.0,
                     "cantidad_ventas": 0,
                     "unidades": 0,
@@ -1605,6 +1662,15 @@ def _datos_estadisticas_globales_admin():
                 for cajero_id, total, cantidad in ventas:
                     por_id[cajero_id]["ventas"] = float(total or 0)
                     por_id[cajero_id]["cantidad_ventas"] = int(cantidad or 0)
+
+                for venta in (
+                    db_sess.query(VentaPOS)
+                    .filter(VentaPOS.cajero_id.in_(cajero_ids))
+                    .order_by(VentaPOS.creada_en, VentaPOS.id)
+                ):
+                    por_id[venta.cajero_id]["operaciones"].append(
+                        _operacion_dashboard(venta)
+                    )
 
                 unidades = (
                     db_sess.query(
@@ -1838,9 +1904,19 @@ def estadisticas_cajeros():
                     operador
                     for operador in operadores_disponibles
                     if operador["id"] == current_user.id
+                    and operador["cantidad_ventas"] > 0
                 ),
                 operadores_disponibles[0],
             )
+            if selected["cantidad_ventas"] == 0:
+                selected = next(
+                    (
+                        operador
+                        for operador in operadores_disponibles
+                        if operador["cantidad_ventas"] > 0
+                    ),
+                    selected,
+                )
         selected_id = selected["id"] if selected else None
 
         zona_argentina = timezone(timedelta(hours=-3))
@@ -1854,6 +1930,7 @@ def estadisticas_cajeros():
         dias = {
             (primer_dia + timedelta(days=offset)).isoformat(): {
                 "ventas": 0.0,
+                "operaciones": 0,
                 "unidades": 0,
                 "diferencia_abs": 0.0,
                 "diferencia_neta": 0.0,
@@ -1862,8 +1939,12 @@ def estadisticas_cajeros():
         }
         if selected_id is not None:
             fecha_venta = func.date(VentaPOS.creada_en, "+3 hours")
-            for dia, total in (
-                db_sess.query(fecha_venta, func.sum(VentaPOS.total))
+            for dia, total, cantidad in (
+                db_sess.query(
+                    fecha_venta,
+                    func.sum(VentaPOS.total),
+                    func.count(VentaPOS.id),
+                )
                 .filter(
                     VentaPOS.cajero_id == selected_id,
                     VentaPOS.creada_en >= desde_utc,
@@ -1873,6 +1954,7 @@ def estadisticas_cajeros():
             ):
                 if dia in dias:
                     dias[dia]["ventas"] = float(total or 0)
+                    dias[dia]["operaciones"] = int(cantidad or 0)
 
             for dia, unidades in (
                 db_sess.query(fecha_venta, func.sum(ItemVentaPOS.cantidad))
@@ -1904,6 +1986,108 @@ def estadisticas_cajeros():
                 if dia in dias:
                     dias[dia]["diferencia_abs"] = float(diferencia_abs or 0)
                     dias[dia]["diferencia_neta"] = float(diferencia_neta or 0)
+
+        fecha_parametro = request.args.get("dia")
+        if fecha_parametro:
+            try:
+                fecha_seleccionada = date.fromisoformat(fecha_parametro)
+            except ValueError:
+                abort(400)
+            if fecha_seleccionada.isoformat() != fecha_parametro:
+                abort(400)
+        else:
+            dia_mas_reciente = next(
+                (
+                    dia
+                    for dia, datos in reversed(list(dias.items()))
+                    if datos["operaciones"]
+                ),
+                None,
+            )
+            fecha_seleccionada = (
+                date.fromisoformat(dia_mas_reciente) if dia_mas_reciente else hoy
+            )
+
+        puede_ver_detalle = current_user.rol in ("admin", "cliente")
+        operaciones_dia = []
+        etapas_flujo = [
+            {"id": "cobro_pendiente", "titulo": "Cobro pendiente", "operaciones": []},
+            {"id": "caja_abierta", "titulo": "En caja abierta", "operaciones": []},
+            {"id": "caja_cerrada", "titulo": "Caja cerrada", "operaciones": []},
+        ]
+        if puede_ver_detalle and selected_id is not None:
+            inicio_dia_utc = (
+                datetime.combine(
+                    fecha_seleccionada, datetime.min.time(), zona_argentina
+                )
+                .astimezone(timezone.utc)
+                .replace(tzinfo=None)
+            )
+            fin_dia_utc = (
+                datetime.combine(
+                    fecha_seleccionada + timedelta(days=1),
+                    datetime.min.time(),
+                    zona_argentina,
+                )
+                .astimezone(timezone.utc)
+                .replace(tzinfo=None)
+            )
+            ventas_dia = (
+                db_sess.query(VentaPOS)
+                .filter(
+                    VentaPOS.cajero_id == selected_id,
+                    VentaPOS.creada_en >= inicio_dia_utc,
+                    VentaPOS.creada_en < fin_dia_utc,
+                )
+                .order_by(VentaPOS.creada_en, VentaPOS.id)
+                .all()
+            )
+            etapas_por_id = {etapa["id"]: etapa for etapa in etapas_flujo}
+            for venta in ventas_dia:
+                cliente = venta.cliente
+                nombre_cliente = (
+                    f"{cliente.nombre} {cliente.apellido}".strip()
+                    if cliente
+                    else "Cliente no disponible"
+                )
+                total_pagado = sum(
+                    (Decimal(str(pago.monto)) for pago in venta.pagos),
+                    Decimal("0"),
+                )
+                cobro_confirmado = total_pagado >= Decimal(str(venta.total))
+                caja_cerrada = bool(venta.caja and venta.caja.cerrada_en)
+                etapa_id = (
+                    "cobro_pendiente"
+                    if not cobro_confirmado
+                    else "caja_cerrada" if caja_cerrada else "caja_abierta"
+                )
+                operacion = {
+                    "id": venta.id,
+                    "hora": venta.creada_en + timedelta(hours=3),
+                    "cliente": nombre_cliente,
+                    "cajero": venta.cajero_username,
+                    "total": venta.total,
+                    "total_pagado": float(total_pagado),
+                    "estado": (
+                        "Cobro pendiente"
+                        if not cobro_confirmado
+                        else "Caja cerrada" if caja_cerrada else "Caja abierta"
+                    ),
+                    "productos": [
+                        {
+                            "nombre": item.producto_nombre,
+                            "cantidad": item.cantidad,
+                            "subtotal": item.subtotal,
+                        }
+                        for item in venta.items
+                    ],
+                    "pagos": [
+                        {"medio": pago.medio, "monto": pago.monto}
+                        for pago in venta.pagos
+                    ],
+                }
+                operaciones_dia.append(operacion)
+                etapas_por_id[etapa_id]["operaciones"].append(operacion)
 
         ranking_cajeros = sorted(
             (operador for operador in estadisticas if operador["rol"] == "cajero"),
@@ -1952,6 +2136,10 @@ def estadisticas_cajeros():
         ranking_unidades=ranking_unidades,
         ranking_diferencias=ranking_diferencias,
         puede_ver_ranking=current_user.rol == "admin",
+        puede_ver_detalle=puede_ver_detalle,
+        fecha_seleccionada=fecha_seleccionada.isoformat(),
+        operaciones_dia=operaciones_dia,
+        etapas_flujo=etapas_flujo,
     )
 
 
@@ -1985,17 +2173,10 @@ def punto_de_venta():
             flash("Abrí o seleccioná una caja antes de iniciar una venta.", "error")
             return redirect(url_for("core.cajas"))
 
-        cliente_consumidor_final = (
-            db_sess.query(Cliente).filter_by(es_consumidor_final=True).first()
+        cliente_consumidor_final, consumidor_final_creado = _obtener_consumidor_final(
+            db_sess
         )
-        if cliente_consumidor_final is None:
-            cliente_consumidor_final = Cliente(
-                nombre="Consumidor",
-                apellido="Final",
-                cuit=CONSUMIDOR_FINAL_CUIT,
-                es_consumidor_final=True,
-            )
-            db_sess.add(cliente_consumidor_final)
+        if consumidor_final_creado:
             db_sess.commit()
             db_sess.refresh(caja)
             if db_sess is db.session:
@@ -2052,7 +2233,63 @@ def punto_de_venta():
         productos_en_almacen=productos_en_almacen,
         producto_id_inicial=producto_id_inicial if almacen_id_inicial else None,
         almacen_id_inicial=almacen_id_inicial,
+        tenant_id=tenant_id,
     )
+
+
+@core_bp.route("/punto-de-venta/qr/decodificar", methods=["POST"])
+@login_required
+@rol_requerido(
+    "admin", "cliente", "administrador", "cajero", permiso="puede_operar_caja"
+)
+def decodificar_qr_producto_pos():
+    if not _pos_tiene_tenant_activo():
+        return jsonify({"error": "No hay un negocio activo para escanear."}), 403
+
+    archivo = request.files.get("imagen")
+    if archivo is None:
+        return jsonify({"error": "Seleccioná una foto del código QR."}), 400
+
+    imagen_bytes = archivo.stream.read(8 * 1024 * 1024 + 1)
+    if len(imagen_bytes) > 8 * 1024 * 1024:
+        return jsonify({"error": "La foto supera el límite de 8 MB."}), 413
+
+    from PIL import Image, UnidentifiedImageError
+    import zxingcpp
+
+    try:
+        imagen = Image.open(BytesIO(imagen_bytes))
+        if imagen.width * imagen.height > 16_000_000:
+            return (
+                jsonify({"error": "La resolución de la foto es demasiado grande."}),
+                413,
+            )
+        imagen.load()
+        codigos = zxingcpp.read_barcodes(imagen.convert("RGB"))
+    except (
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+        Image.DecompressionBombError,
+    ):
+        return jsonify({"error": "No se pudo leer la imagen seleccionada."}), 400
+
+    tenant_id = get_tenant_id()
+    for codigo in codigos:
+        url_qr = urlsplit(codigo.text)
+        coincidencia = re.fullmatch(r"/producto/([1-9]\d*)/?", url_qr.path)
+        parametros = parse_qs(url_qr.query)
+        tenant_qr = (
+            parametros.get("tenant_id") or parametros.get("tenat_id") or [None]
+        )[0]
+        if (
+            coincidencia
+            and tenant_qr == str(tenant_id)
+            and _producto_publico(int(coincidencia.group(1)), tenant_id) is not None
+        ):
+            return jsonify({"value": codigo.text})
+
+    return jsonify({"error": "No se encontró un QR de producto de este negocio."}), 422
 
 
 @core_bp.route("/punto-de-venta/registrar", methods=["POST"])

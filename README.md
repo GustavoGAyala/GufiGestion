@@ -16,9 +16,9 @@ Sistema de gestión (ERP) multi-cliente pensado para microemprendimientos y pequ
 - **Gestión de clientes:** alta, edición y dashboard con resumen de ventas, devoluciones y pagos.
 - **Gestión de productos:** alta, edición, eliminación con registro de auditoría (quién eliminó y cuándo).
 - **Inventario por almacenes:** permite crear almacenes, asignar o crear productos y controlar el stock por ubicación.
-- **Punto de venta:** carrito con varios productos, selección de almacén, descuento transaccional del stock, IVA del 21% y pagos mixtos en efectivo y débito.
+- **Punto de venta:** carrito con varios productos, búsqueda por ID o descripción, selección de almacén, descuento transaccional del stock, IVA del 21% y pagos mixtos en efectivo y débito.
 - **Cajas por cajero:** apertura con validación de usuario y contraseña, cambio inicial, cajas simultáneas para distintos cajeros y cierre con conteo físico.
-- **Estadísticas de cajeros:** ventas y unidades por día, diferencias absolutas y netas, gráfico de 30 días y rankings administrativos por negocio o en forma global.
+- **Estadísticas de cajeros:** ventas y unidades por día, detalle cronológico de operaciones y seguimiento de cobros y cierres para dueños y administradores.
 - **Acceso de cajeros:** cada cajero tiene su propio usuario y contraseña y opera dentro del negocio al que fue asignado.
 - **Fotos de productos:** carga desde la PC en JPG, PNG o WEBP (máximo 5 MB).
 - **Backups automáticos:** copia diaria de todas las bases de datos a un repositorio privado de GitHub.
@@ -96,7 +96,7 @@ pip install -r requirements.txt
 Si no existe `requirements.txt`, instalá manualmente:
 
 ```bash
-pip install flask flask-login flask-sqlalchemy werkzeug qrcode pre-commit
+pip install flask flask-login flask-sqlalchemy werkzeug qrcode pre-commit pillow zxing-cpp
 ```
 
 ### 4. Ejecutar la aplicación
@@ -107,30 +107,28 @@ python run.py
 
 La app va a estar disponible en:
 
-- **Local:** `http://127.0.0.1:5000`
+- **Red local:** `http://192.168.100.2:5000`
 
-Los QR de productos usan automáticamente el dominio o la IP desde la que se
-abrió GufiGestion. Para escanearlos desde un celular, abrí la aplicación con una
-dirección alcanzable por ese teléfono (por ejemplo, la IP local de la PC en la
-misma red Wi-Fi o el dominio público del sitio); `127.0.0.1` solo funciona en el
-dispositivo que ejecuta la aplicación.
+Los QR de productos usan por defecto `http://192.168.100.2:5000`, por lo que la
+PC y el celular deben estar en la misma red y esa debe ser la IP local de la PC.
+Si la IP cambia, configurá `GUFI_PUBLIC_URL` antes de iniciar la app y volvé a
+generar/imprimir los QR:
 
-Si los QR se generan desde `127.0.0.1` o `localhost`, configurá la dirección
-canónica antes de iniciar la app y volvé a generar/imprimir los QR:
-
-```powershell
-$env:GUFI_PUBLIC_URL = "https://tu-dominio.example"
-python run.py
+```bash
+GUFI_PUBLIC_URL="http://192.168.100.2:5000" python run.py
 ```
 
-La cámara del escáner del POS requiere HTTPS y un navegador compatible con
-`BarcodeDetector`. Una IP local servida por HTTP puede abrir la ficha del
-producto, pero el navegador normalmente bloquea el acceso a la cámara.
+El escáner del POS está habilitado y usa la cámara del dispositivo. El acceso a
+la cámara requiere HTTPS (o localhost) y un navegador compatible con
+`BarcodeDetector`; desde un celular, una IP local servida por HTTP puede abrir la
+ficha del producto, pero el navegador normalmente bloquea el acceso a la cámara
+en vivo. Si el navegador no permite el escaneo en vivo, el POS ofrece tomar una
+foto del código QR y leerla en el servidor.
 
 Al escanear un QR se abre primero la ficha pública del producto con su imagen,
 descripción y precio. Los usuarios autorizados pueden agregarlo desde esa ficha
-si tienen una caja abierta. El escáner QR integrado en el Punto de venta está
-temporalmente deshabilitado.
+si tienen una caja abierta. Desde el Punto de venta, el botón de escaneo agrega
+el producto directamente a la venta en curso.
 
 La raíz muestra el login. Al crear un usuario con rol **Cliente**, el
 administrador puede asignarle **Core** o **Inventario**; los cajeros heredan el
@@ -197,7 +195,9 @@ seleccionado o ver rankings globales de negocios activos: mayores ventas, más
 unidades y menor suma de diferencias absolutas. Desde el ranking global se
 puede abrir el detalle diario de cualquier cajero. Las diferencias se calculan
 sobre cajas cerradas; la vista también muestra la diferencia neta entre
-sobrantes y faltantes.
+sobrantes y faltantes. En el detalle diario, dueños y administradores pueden
+abrir una fecha para ver cada operación en orden horario y revisar su estado de
+cobro y caja; los cajeros conservan la vista resumida día por día.
 
 ### 5. Usuarios por defecto
 

@@ -355,12 +355,21 @@
             border: 1px solid #e6eaf2;
             border-radius: 12px;
             background: linear-gradient(145deg, #fff, #f8f9fd);
+            overflow-x: auto;
         }
 
         .dashboard-chart canvas {
             display: block;
             width: 100%;
             height: 220px;
+        }
+
+        .dashboard-sales-history {
+            margin-top: 24px;
+        }
+
+        .dashboard-sales-history h4 {
+            margin: 0 0 10px;
         }
 
         .dashboard-content-loading {
@@ -572,6 +581,18 @@
         </div>
 
         <div class="estadisticas">
+            {% if estadisticas_cajeros_panel and not (resumen_panel and resumen_panel.core) %}
+                <section class="dashboard-section dashboard-stats-options">
+                    <h3>Estadísticas visibles en el inicio</h3>
+                    <div class="dashboard-metric-options" aria-label="Estadísticas visibles">
+                        <label><input type="checkbox" data-dashboard-card="ventas" checked> Ventas</label>
+                        <label><input type="checkbox" data-dashboard-card="cantidad_ventas" checked> Operaciones</label>
+                        <label><input type="checkbox" data-dashboard-card="unidades" checked> Unidades</label>
+                        <label><input type="checkbox" data-dashboard-card="diferencia_abs" checked> Diferencia absoluta</label>
+                        <label><input type="checkbox" data-dashboard-card="diferencia_neta" checked> Diferencia neta</label>
+                    </div>
+                </section>
+            {% endif %}
             {% if resumen_panel %}
                 {% if resumen_panel.core %}
                     <section class="dashboard-section">
@@ -658,16 +679,12 @@
                                     </select>
                                 </label>
                             </div>
-                            <div class="dashboard-metric-options" aria-label="Estadísticas visibles">
-                                <label><input type="checkbox" data-dashboard-card="ventas" checked> Ventas</label>
-                                <label><input type="checkbox" data-dashboard-card="cantidad_ventas" checked> Operaciones</label>
-                                <label><input type="checkbox" data-dashboard-card="unidades" checked> Unidades</label>
-                                <label><input type="checkbox" data-dashboard-card="diferencia_abs" checked> Diferencia absoluta</label>
-                                <label><input type="checkbox" data-dashboard-card="diferencia_neta" checked> Diferencia neta</label>
-                            </div>
                             <div class="dashboard-chart">
                                 <canvas id="dashboard-chart" role="img" aria-label="Gráfico de estadísticas de cajeros"></canvas>
                             </div>
+                            <p class="dashboard-empty">
+                                En Operaciones, cada barra representa una venta; el importe aparece arriba y la fecha y hora abajo.
+                            </p>
                         {% endif %}
                         {% if estadisticas_cajeros_panel %}
                             <div class="table-wrap">
@@ -697,6 +714,39 @@
                                         {% endfor %}
                                     </tbody>
                                 </table>
+                            </div>
+                            <div class="dashboard-sales-history">
+                                <h4>Ventas por operación</h4>
+                                {% if operaciones_cajeros_panel %}
+                                    <div class="table-wrap">
+                                        <table class="dashboard-table">
+                                            <thead>
+                                                <tr>
+                                                    <th>Fecha</th>
+                                                    <th>Hora</th>
+                                                    <th>Operación</th>
+                                                    <th>Cajero</th>
+                                                    {% if user.rol == 'admin' %}<th>Negocio</th>{% endif %}
+                                                    <th>Importe</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="dashboard-operation-rows">
+                                                {% for operacion in operaciones_cajeros_panel %}
+                                                    <tr data-operation-row="{{ operacion.cajero_index }}">
+                                                        <td>{{ operacion.fecha }}</td>
+                                                        <td>{{ operacion.hora }}</td>
+                                                        <td>Venta #{{ operacion.id }}</td>
+                                                        <td>{{ operacion.cajero }}</td>
+                                                        {% if user.rol == 'admin' %}<td>{{ operacion.negocio }}</td>{% endif %}
+                                                        <td>{{ operacion.total|ars }}</td>
+                                                    </tr>
+                                                {% endfor %}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                {% else %}
+                                    <p class="dashboard-empty">Todavía no hay ventas registradas.</p>
+                                {% endif %}
                             </div>
                         {% else %}
                             <p class="dashboard-empty">Todavía no hay estadísticas de cajeros para mostrar.</p>

@@ -48,7 +48,8 @@
         dialog form { display: grid; gap: 12px; }
         dialog h2 { margin: 0; }
         dialog .acciones { justify-content: flex-end; }
-        #escanearProducto:disabled { opacity: .55; cursor: not-allowed; }
+        #qrScannerVideo { display: block; width: 100%; aspect-ratio: 4 / 3; background: #0f172a; border-radius: 8px; object-fit: cover; }
+        #qrScannerEstado { min-height: 1.5em; }
         @media (max-width: 700px) {
             body { padding: 12px; }
             header { flex-wrap: wrap; }
@@ -101,6 +102,11 @@
                     </select>
                 </div>
                 <div>
+                    <label for="productoIdInput">ID del producto</label>
+                    <input id="productoIdInput" type="number" min="1" step="1"
+                           inputmode="numeric" placeholder="Ingresá el ID exacto">
+                </div>
+                <div>
                     <label for="productoSelect">Producto</label>
                     <select id="productoSelect">
                         <option value="">-- Seleccionar producto --</option>
@@ -111,7 +117,7 @@
                                     data-precio="{{ item.producto.precio }}"
                                     data-nombre="{{ item.producto.nombre }}"
                                     data-almacen-nombre="{{ item.almacen.nombre }}">
-                                {{ item.producto_id }} — {{ item.producto.nombre }} — {{ item.producto.precio|ars }}
+                                {{ item.producto.nombre }}{% if item.producto.descripcion %} — {{ item.producto.descripcion }}{% endif %} — {{ item.producto.precio|ars }}
                             </option>
                         {% endfor %}
                     </select>
@@ -125,9 +131,8 @@
                 </div>
                 <div>
                     <button class="secundario" id="escanearProducto" type="button"
-                            disabled aria-disabled="true"
-                            title="El escaneo QR está temporalmente deshabilitado">
-                        Escanear QR (próximamente)
+                            title="Escanear un producto y agregarlo a esta venta">
+                        Escanear QR
                     </button>
                 </div>
             </div>
@@ -205,23 +210,45 @@
                     <a class="boton" href="{{ url_for('core.cajas') }}">Volver a cajas</a>
                 </div>
             </section>
-        </form>
+
+            </form>
+            <dialog id="autorizacionSobreventa" aria-labelledby="tituloAutorizacion">
+                <form id="formAutorizacion">
+                    <h2 id="tituloAutorizacion">Autorizar sobreventa</h2>
+                    <p>La cantidad supera el stock disponible. Ingresá la clave del dueño o administrador del negocio.</p>
+                    <label for="claveSupervisor">Clave del dueño o administrador</label>
+                    <input id="claveSupervisor" type="password" autocomplete="current-password" required>
+                    <div class="acciones">
+                        <button type="button" class="secundario" id="cancelarAutorizacion">Cancelar</button>
+                        <button type="submit">Autorizar</button>
+                    </div>
+                </form>
+            </dialog>
+            <dialog id="qrScannerDialog" aria-labelledby="tituloQrScanner">
+                <section>
+                    <h2 id="tituloQrScanner">Escanear producto</h2>
+                    <video id="qrScannerVideo" autoplay playsinline muted></video>
+                    <p id="qrScannerEstado" class="estado" role="status" aria-live="polite">
+                        Preparando la cámara…
+                    </p>
+                    <details id="qrFotoFallback">
+                        <summary>¿No se habilita la cámara? Escanear desde una foto</summary>
+                        <label for="qrScannerArchivo">Tomar una foto del QR o elegir una imagen</label>
+                        <input id="qrScannerArchivo" type="file" accept="image/*"
+                               capture="environment">
+                    </details>
+                    <div class="acciones">
+                        <button type="button" class="secundario" id="cerrarQrScanner">
+                            Cerrar escáner
+                        </button>
+                    </div>
+                </section>
+            </dialog>
     </main>
-    <dialog id="autorizacionSobreventa" aria-labelledby="tituloAutorizacion">
-        <form id="formAutorizacion">
-            <h2 id="tituloAutorizacion">Autorizar sobreventa</h2>
-            <p>La cantidad supera el stock disponible. Ingresá la clave del dueño o administrador del negocio.</p>
-            <label for="claveSupervisor">Clave del dueño o administrador</label>
-            <input id="claveSupervisor" type="password" autocomplete="current-password" required>
-            <div class="acciones">
-                <button type="button" class="secundario" id="cancelarAutorizacion">Cancelar</button>
-                <button type="submit">Autorizar</button>
-            </div>
-        </form>
-    </dialog>
     <script>
         const almacenSelect = document.getElementById('almacenSelect');
         const productoSelect = document.getElementById('productoSelect');
+        const productoIdInput = document.getElementById('productoIdInput');
         const cantidadInput = document.getElementById('cantidadInput');
         const agregarProducto = document.getElementById('agregarProducto');
         const avisoProducto = document.getElementById('avisoProducto');
@@ -240,12 +267,22 @@
         const autorizacionDialog = document.getElementById('autorizacionSobreventa');
         const autorizacionForm = document.getElementById('formAutorizacion');
         const claveSupervisor = document.getElementById('claveSupervisor');
+        const escanearProducto = document.getElementById('escanearProducto');
+        const qrScannerDialog = document.getElementById('qrScannerDialog');
+        const qrScannerVideo = document.getElementById('qrScannerVideo');
+        const qrScannerEstado = document.getElementById('qrScannerEstado');
+        const qrFotoFallback = document.getElementById('qrFotoFallback');
+        const qrScannerArchivo = document.getElementById('qrScannerArchivo');
+        const urlDecodificarQr = {{ url_for('core.decodificar_qr_producto_pos')|tojson }};
+        const tenantId = {{ tenant_id|tojson }};
         const efectivoActualCentavos = Math.round(Number({{ efectivo_esperado }}) * 100);
         const cart = [];
         let totalCentavos = 0;
         let calculoValido = true;
         let errorDescuento = '';
         let resolverClaveSupervisor = null;
+        let qrScannerStream = null;
+        let qrScannerActivo = false;
         const formatoARS = new Intl.NumberFormat('es-AR', {
             style: 'currency',
             currency: 'ARS'
@@ -279,10 +316,46 @@
                 }
             });
             const seleccion = productoSelect.options[productoSelect.selectedIndex];
-            if (seleccion && seleccion.dataset.almacenId &&
-                seleccion.dataset.almacenId !== almacenId) {
+            if (seleccion && seleccion.hidden) {
                 productoSelect.value = '';
             }
+            productoIdInput.value = productoSelect.value || '';
+            mostrarStockProducto();
+        }
+
+        function seleccionarProductoPorId() {
+            const productoId = productoIdInput.value.trim();
+            if (!productoId) {
+                productoSelect.value = '';
+                mostrarStockProducto();
+                return;
+            }
+            if (!almacenSelect.value) {
+                productoSelect.value = '';
+                avisoProducto.textContent = 'Elegí un almacén antes de buscar por ID.';
+                return;
+            }
+            if (!/^[1-9]\d*$/.test(productoId)) {
+                productoSelect.value = '';
+                avisoProducto.textContent = 'Ingresá un ID de producto entero y mayor que cero.';
+                mostrarStockProducto();
+                return;
+            }
+
+            const opcion = Array.from(productoSelect.options).find(item =>
+                item.value === productoId &&
+                item.dataset.almacenId === almacenSelect.value
+            );
+            if (!opcion) {
+                productoSelect.value = '';
+                productoIdInput.value = productoId;
+                avisoProducto.textContent = 'No existe un producto con ese ID en este almacén.';
+                mostrarStockProducto();
+                return;
+            }
+            productoSelect.value = opcion.value;
+            productoIdInput.value = opcion.value;
+            avisoProducto.textContent = '';
             mostrarStockProducto();
         }
 
@@ -456,12 +529,176 @@
                 : '';
             renderizar();
             productoSelect.value = '';
+            productoIdInput.value = '';
             cantidadInput.value = '1';
+            filtrarProductos();
             mostrarStockProducto();
-            productoSelect.focus();
+            productoIdInput.focus();
+        }
+
+        function detenerEscanerQR() {
+            qrScannerActivo = false;
+            if (qrScannerStream) {
+                qrScannerStream.getTracks().forEach(track => track.stop());
+                qrScannerStream = null;
+            }
+            qrScannerVideo.srcObject = null;
+        }
+
+        function procesarCodigoQR(valor) {
+            let qrUrl;
+            try {
+                qrUrl = new URL(valor);
+            } catch (error) {
+                qrScannerEstado.textContent = 'El QR no contiene una dirección válida de producto.';
+                return;
+            }
+
+            const coincidencia = qrUrl.pathname.match(/^\/producto\/([1-9]\d*)\/?$/);
+            const tenantQr = qrUrl.searchParams.get('tenant_id') ||
+                qrUrl.searchParams.get('tenat_id');
+            if (!coincidencia || tenantQr !== String(tenantId)) {
+                qrScannerEstado.textContent =
+                    'Este QR no pertenece a un producto de este negocio.';
+                return;
+            }
+
+            const productoId = coincidencia[1];
+            const opciones = Array.from(productoSelect.options).filter(opcion =>
+                opcion.value === productoId && opcion.dataset.almacenId
+            );
+            if (!opciones.length) {
+                qrScannerEstado.textContent =
+                    'El producto no tiene stock cargado en los almacenes disponibles.';
+                return;
+            }
+
+            const opcionActual = opciones.find(opcion =>
+                opcion.dataset.almacenId === almacenSelect.value
+            );
+            const opcionProducto = opcionActual || opciones.reduce((mejor, opcion) =>
+                Number(opcion.dataset.stock) > Number(mejor.dataset.stock) ? opcion : mejor
+            );
+
+            qrScannerDialog.close();
+            almacenSelect.value = opcionProducto.dataset.almacenId;
+            filtrarProductos();
+            productoIdInput.value = productoId;
+            seleccionarProductoPorId();
+            if (productoSelect.value) {
+                agregarProductoSeleccionado();
+            }
+        }
+
+        async function procesarFotoQR(event) {
+            const archivo = event.target.files[0];
+            if (!archivo) return;
+            qrScannerEstado.textContent = 'Leyendo el código QR de la imagen…';
+            const datos = new FormData();
+            datos.append('imagen', archivo);
+            try {
+                const respuesta = await fetch(urlDecodificarQr, {
+                    method: 'POST',
+                    body: datos,
+                    credentials: 'same-origin'
+                });
+                const resultado = await respuesta.json();
+                if (!respuesta.ok) {
+                    throw new Error(resultado.error || 'No se pudo leer el QR.');
+                }
+                procesarCodigoQR(resultado.value);
+            } catch (error) {
+                qrScannerEstado.textContent =
+                    error.message || 'No se pudo leer la imagen. Intentá nuevamente.';
+                console.error('Falló la lectura del QR desde la imagen.', error);
+            } finally {
+                qrScannerArchivo.value = '';
+            }
+        }
+
+        async function buscarCodigoQR(detector) {
+            if (!qrScannerActivo) return;
+            try {
+                const codigos = await detector.detect(qrScannerVideo);
+                if (!qrScannerActivo) return;
+                if (codigos.length) {
+                    procesarCodigoQR(codigos[0].rawValue);
+                    if (qrScannerActivo) {
+                        window.setTimeout(() => buscarCodigoQR(detector), 180);
+                    }
+                    return;
+                }
+            } catch (error) {
+                qrScannerEstado.textContent =
+                    'No se pudo leer el QR. Cerrá el escáner e intentá nuevamente.';
+                console.error('Falló la lectura del código QR.', error);
+                detenerEscanerQR();
+                return;
+            }
+            window.setTimeout(() => buscarCodigoQR(detector), 180);
+        }
+
+        async function iniciarEscanerQR() {
+            qrScannerDialog.showModal();
+            qrScannerEstado.textContent = 'Preparando la cámara…';
+            if (!window.isSecureContext) {
+                qrScannerEstado.textContent =
+                    'El navegador requiere HTTPS para el escaneo en vivo. Podés usar la cámara desde la opción de foto.';
+                qrScannerVideo.hidden = true;
+                qrFotoFallback.open = true;
+                return;
+            }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia ||
+                typeof BarcodeDetector === 'undefined') {
+                qrScannerEstado.textContent =
+                    'Este navegador no permite escaneo en vivo. Podés usar la cámara desde la opción de foto.';
+                qrScannerVideo.hidden = true;
+                qrFotoFallback.open = true;
+                return;
+            }
+
+            try {
+                qrScannerVideo.hidden = false;
+                const detector = new BarcodeDetector({ formats: ['qr_code'] });
+                qrScannerStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: { ideal: 'environment' } },
+                    audio: false
+                });
+                if (!qrScannerDialog.open) {
+                    detenerEscanerQR();
+                    return;
+                }
+                qrScannerVideo.srcObject = qrScannerStream;
+                await qrScannerVideo.play();
+                qrScannerActivo = true;
+                qrScannerEstado.textContent = 'Apuntá la cámara al código QR del producto.';
+                buscarCodigoQR(detector);
+            } catch (error) {
+                detenerEscanerQR();
+                qrScannerEstado.textContent = error.name === 'NotAllowedError'
+                    ? 'Se denegó el permiso de cámara. Habilitalo o usá la opción de foto.'
+                    : 'No se pudo iniciar la cámara. Usá la opción de foto para escanear.';
+                qrScannerVideo.hidden = true;
+                qrFotoFallback.open = true;
+            }
         }
 
         agregarProducto.addEventListener('click', agregarProductoSeleccionado);
+        escanearProducto.addEventListener('click', iniciarEscanerQR);
+        qrScannerArchivo.addEventListener('change', procesarFotoQR);
+        document.getElementById('cerrarQrScanner').addEventListener('click', () => {
+            detenerEscanerQR();
+            qrScannerDialog.close();
+        });
+        qrScannerDialog.addEventListener('close', detenerEscanerQR);
+        qrScannerDialog.addEventListener('cancel', detenerEscanerQR);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && qrScannerActivo) {
+                detenerEscanerQR();
+                qrScannerDialog.close();
+            }
+        });
+        productoIdInput.addEventListener('input', seleccionarProductoPorId);
         cantidadInput.addEventListener('keydown', event => {
             if (event.key === 'Enter') {
                 event.preventDefault();
@@ -480,7 +717,10 @@
             if (resolverClaveSupervisor) cerrarAutorizacion(null);
         });
         almacenSelect.addEventListener('change', filtrarProductos);
-        productoSelect.addEventListener('change', mostrarStockProducto);
+        productoSelect.addEventListener('change', () => {
+            productoIdInput.value = productoSelect.value || '';
+            mostrarStockProducto();
+        });
         efectivoInput.addEventListener('input', actualizarPago);
         debitoInput.addEventListener('input', actualizarPago);
         incluirIva.addEventListener('change', renderizar);
@@ -520,6 +760,7 @@
             almacenSelect.value = String(almacenEscaneado);
             filtrarProductos();
             productoSelect.value = String(productoEscaneado);
+            productoIdInput.value = productoSelect.value;
             if (productoSelect.value) {
                 agregarProductoSeleccionado();
             }

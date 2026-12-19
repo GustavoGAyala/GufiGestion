@@ -15,6 +15,9 @@
         const metricSelect = document.getElementById("dashboard-metric");
         const cards = Array.from(document.querySelectorAll("[data-panel-metric]"));
         const rows = Array.from(document.querySelectorAll("[data-cashier-row]"));
+        const operationRows = Array.from(
+            document.querySelectorAll("[data-operation-row]")
+        );
         const visibleInputs = Array.from(
             document.querySelectorAll("[data-dashboard-card]")
         );
@@ -59,7 +62,56 @@
             return selected ? [selected] : cashiers;
         }
 
+        function selectedOperations() {
+            return selectedCashiers()
+                .flatMap(function (cashier) {
+                    return (cashier.operaciones || []).map(function (operation) {
+                        return {
+                            ...operation,
+                            cajero: cashier.nombre,
+                            negocio: cashier.negocio,
+                        };
+                    });
+                })
+                .sort(function (left, right) {
+                    return left.timestamp.localeCompare(right.timestamp);
+                });
+        }
+
+        function formatOperationAmount(value) {
+            return new Intl.NumberFormat("es-AR", {
+                style: "currency",
+                currency: "ARS",
+                maximumFractionDigits: 2,
+            }).format(value || 0);
+        }
+
         function renderChart() {
+            const metric = metricSelect ? metricSelect.value : "ventas";
+            const operationsMode = metric === "cantidad_ventas";
+            const values = operationsMode
+                ? selectedOperations().map(function (operation) {
+                    return {
+                        label: operation.fecha + " " + operation.hora,
+                        value: Number(operation.total) || 0,
+                        operation: operation,
+                    };
+                })
+                : selectedCashiers()
+                    .map(function (cashier) {
+                        return {
+                            label: cashier.nombre,
+                            value: Number(cashier[metric]) || 0,
+                        };
+                    })
+                    .sort(function (left, right) {
+                        return right.value - left.value;
+                    })
+                    .slice(0, 10);
+            const containerWidth = canvas.parentElement.clientWidth;
+            canvas.style.width = operationsMode
+                ? Math.max(containerWidth - 28, values.length * 88) + "px"
+                : "";
             const width = canvas.clientWidth;
             const height = canvas.clientHeight;
             if (!width || !height) return;
@@ -70,19 +122,12 @@
             const context = canvas.getContext("2d");
             context.scale(ratio, ratio);
 
-            const metric = metricSelect ? metricSelect.value : "ventas";
-            const values = selectedCashiers()
-                .map(function (cashier) {
-                    return {
-                        label: cashier.nombre,
-                        value: Number(cashier[metric]) || 0,
-                    };
-                })
-                .sort(function (left, right) {
-                    return right.value - left.value;
-                })
-                .slice(0, 10);
-            const padding = { top: 16, right: 12, bottom: 40, left: 18 };
+            const padding = {
+                top: 24,
+                right: 12,
+                bottom: operationsMode ? 54 : 40,
+                left: 18,
+            };
             const chartWidth = Math.max(width - padding.left - padding.right, 1);
             const chartHeight = Math.max(height - padding.top - padding.bottom, 1);
             const max = Math.max(
@@ -101,29 +146,58 @@
             context.textBaseline = "top";
             const slotWidth = chartWidth / Math.max(values.length, 1);
             values.forEach(function (item, index) {
-                const barWidth = Math.min(slotWidth * .56, 76);
+                const barWidth = Math.min(slotWidth * .56, operationsMode ? 50 : 76);
                 const barHeight = chartHeight * item.value / max;
                 const x = padding.left + slotWidth * index + (slotWidth - barWidth) / 2;
                 const y = padding.top + chartHeight - barHeight;
-                context.fillStyle = primary;
-                context.globalAlpha = .82;
+                const gradient = context.createLinearGradient(0, y, 0, y + barHeight);
+                gradient.addColorStop(0, "#38bdf8");
+                gradient.addColorStop(1, primary);
+                context.fillStyle = gradient;
                 context.fillRect(x, y, barWidth, Math.max(barHeight, 2));
                 context.globalAlpha = 1;
                 context.fillStyle = textColor;
 
-                const label = item.label.length > 15
-                    ? item.label.slice(0, 13) + "…"
-                    : item.label;
-                context.fillText(label, x + barWidth / 2, height - padding.bottom + 9);
+                const label = operationsMode
+                    ? formatOperationAmount(item.value)
+                    : formatChartValue(metric, item.value);
                 context.textBaseline = "bottom";
                 context.fillText(
-                    formatChartValue(metric, item.value),
+                    label,
                     x + barWidth / 2,
                     y - 5
                 );
                 context.textBaseline = "top";
+                if (operationsMode) {
+                    context.font = "10px system-ui, sans-serif";
+                    context.fillText(
+                        item.operation.fecha,
+                        x + barWidth / 2,
+                        height - padding.bottom + 5
+                    );
+                    context.fillText(
+                        item.operation.hora,
+                        x + barWidth / 2,
+                        height - padding.bottom + 20
+                    );
+                    context.font = "12px system-ui, sans-serif";
+                } else {
+                    const label = item.label.length > 15
+                        ? item.label.slice(0, 13) + "…"
+                        : item.label;
+                    context.fillText(
+                        label,
+                        x + barWidth / 2,
+                        height - padding.bottom + 9
+                    );
+                }
             });
-            canvas.setAttribute("aria-label", metricLabels[metric] + " por cajero");
+            canvas.setAttribute(
+                "aria-label",
+                operationsMode
+                    ? "Importe de cada venta individual con fecha y hora"
+                    : metricLabels[metric] + " por cajero"
+            );
         }
 
         function renderSelection() {
@@ -133,6 +207,11 @@
             rows.forEach(function (row) {
                 row.hidden = Boolean(
                     selected && row.dataset.cashierRow !== cashierSelect.value
+                );
+            });
+            operationRows.forEach(function (row) {
+                row.hidden = Boolean(
+                    selected && row.dataset.operationRow !== cashierSelect.value
                 );
             });
             cards.forEach(function (card) {

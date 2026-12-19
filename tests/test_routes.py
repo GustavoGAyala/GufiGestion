@@ -1,8 +1,10 @@
 import json
+from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 
 import pytest
+import qrcode
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -207,7 +209,7 @@ def test_ficha_publica_y_codigo_qr_de_producto(authenticated_client, monkeypatch
 
     with client.application.test_request_context("/", base_url="http://127.0.0.1:5000"):
         assert core_routes._url_producto_publico_qr(ids["producto"], ids["tenant"]) == (
-            f"http://127.0.0.1:5000/producto/{ids['producto']}"
+            f"http://192.168.100.2:5000/producto/{ids['producto']}"
             f"?tenant_id={ids['tenant']}"
         )
         monkeypatch.setitem(
@@ -316,8 +318,25 @@ def test_qr_de_cliente_carga_producto_en_el_punto_de_venta(
     assert b"const productoEscaneado = 77;" in punto_de_venta.data
     assert f"const almacenEscaneado = {ids['almacen']};".encode() in punto_de_venta.data
     assert b'id="escanearProducto"' in punto_de_venta.data
-    assert b"disabled" in punto_de_venta.data
-    assert b"BarcodeDetector" not in punto_de_venta.data
+    boton_escanear = punto_de_venta.data.split(b'id="escanearProducto"', 1)[1].split(
+        b">", 1
+    )[0]
+    assert b"disabled" not in boton_escanear
+    assert b"BarcodeDetector" in punto_de_venta.data
+    codigo_png = BytesIO()
+    qrcode.make(
+        f"http://192.168.100.2:5000/producto/77?tenant_id={ids['tenant']}"
+    ).save(codigo_png, format="PNG")
+    codigo_png.seek(0)
+    respuesta_qr = client.post(
+        "/punto-de-venta/qr/decodificar",
+        data={"imagen": (codigo_png, "producto.png")},
+        content_type="multipart/form-data",
+    )
+    assert respuesta_qr.status_code == 200
+    assert respuesta_qr.json["value"].endswith(
+        f"/producto/77?tenant_id={ids['tenant']}"
+    )
     ficha_con_caja = client.get(qr_url)
     assert ficha_con_caja.status_code == 200
     assert b"Agregar al punto de venta" in ficha_con_caja.data
@@ -366,6 +385,15 @@ def test_venta_de_producto_descuenta_stock_y_rechaza_stock_insuficiente(
     assert response.status_code == 200
     assert b"IVA 21%" in response.data
     assert b'class="gufi-menu-fijo"' not in response.data
+    html_pos = response.get_data(as_text=True)
+    assert 'id="productoIdInput"' in html_pos
+    assert 'id="buscarProductoInput"' not in html_pos
+    assert 'id="productoSelect"' in html_pos
+    contenido_principal = html_pos.split("<main>", 1)[1].split("</main>", 1)[0]
+    assert 'id="formAutorizacion"' in contenido_principal
+    assert 'id="escanearProducto"' in contenido_principal
+    assert 'id="qrScannerDialog"' in contenido_principal
+    assert 'id="qrScannerVideo"' in contenido_principal
 
     items = [
         {
@@ -950,6 +978,7 @@ def test_estadisticas_diarias_y_ranking_por_cajero(authenticated_client, monkeyp
         db.session.add_all([venta_a, venta_b])
         db.session.flush()
         cajero_a_id = cajero_a.id
+        dia_venta_a = (venta_a.creada_en + timedelta(hours=3)).date().isoformat()
         db.session.add_all(
             [
                 ItemVentaPOS(
@@ -975,13 +1004,25 @@ def test_estadisticas_diarias_y_ranking_por_cajero(authenticated_client, monkeyp
         db.session.commit()
 
     ingresar_como_cliente(client, monkeypatch)
-    response = client.get(f"/estadisticas?cajero_id={cajero_a_id}")
+    response = client.get(f"/estadisticas?cajero_id={cajero_a_id}&dia={dia_venta_a}")
     assert response.status_code == 200
     assert b"cajero-ventas" in response.data
     assert b"$ 363,00" in response.data
     assert b"ventasChart" in response.data
     assert b"Diferencia neta" in response.data
+    html = response.get_data(as_text=True)
+    operaciones = html.split('id="operaciones-del-dia"', 1)[1].split("</section>", 1)[0]
+    assert "Producto test" in operaciones
+    assert "Venta #" in operaciones
+    assert "cajero-unidades" not in operaciones
+    assert "Flujo de trabajo del día" in html
+    assert "Cobro pendiente" in html
     assert b"Mejores resultados del negocio" not in response.data
+
+    response = client.get(f"/estadisticas?cajero_id={cajero_a_id}")
+    assert response.status_code == 200
+    fecha_visible = f"{dia_venta_a[8:10]}/{dia_venta_a[5:7]}/{dia_venta_a[:4]}"
+    assert f"Operaciones del día · {fecha_visible}" in response.get_data(as_text=True)
 
     client.get("/logout")
     client.post(
@@ -1002,6 +1043,16 @@ def test_estadisticas_diarias_y_ranking_por_cajero(authenticated_client, monkeyp
     assert "cajero-ventas" in ventas_ranking
     assert "cajero-unidades" in unidades_ranking
     assert "cajero-unidades" in diferencias_ranking
+
+    client.get("/logout")
+    client.post(
+        "/login",
+        data={"username": "cajero-ventas", "password": "clave-a"},
+    )
+    response = client.get("/estadisticas")
+    assert response.status_code == 200
+    assert b"Operaciones del d\xc3\xada" not in response.data
+    assert b"Flujo de trabajo del d\xc3\xada" not in response.data
 
 
 def test_admin_ve_estadisticas_globales_de_todos_los_negocios(
@@ -1188,6 +1239,23 @@ def test_panel_separa_estadisticas_por_rol(authenticated_client, monkeypatch):
     assert 'id="dashboard-chart"' in html_cliente
     assert 'data-cashier-row="0"' in html_cliente
     assert 'data-cashier-row="1"' in html_cliente
+    assert 'id="dashboard-operation-rows"' in html_cliente
+    json_cajeros = html_cliente.split(
+        'id="dashboard-cashier-data" type="application/json">', 1
+    )[1].split("</script>", 1)[0]
+    datos_cajeros = json.loads(json_cajeros)
+    operaciones = [
+        operacion for cajero in datos_cajeros for operacion in cajero["operaciones"]
+    ]
+    assert len(operaciones) == 2
+    assert {operacion["total"] for operacion in operaciones} == {363.0, 242.0}
+    assert all(operacion["fecha"] and operacion["hora"] for operacion in operaciones)
+    tabla_operaciones = html_cliente.split('id="dashboard-operation-rows">', 1)[
+        1
+    ].split("</tbody>", 1)[0]
+    assert tabla_operaciones.count('data-operation-row="') == 2
+    assert "Venta #" in tabla_operaciones
+    assert "En Operaciones, cada barra representa una venta" in html_cliente
     assert "panel-dashboard.js" in html_cliente
     assert "panel-navigation.js" in html_cliente
 
@@ -1205,6 +1273,11 @@ def test_panel_separa_estadisticas_por_rol(authenticated_client, monkeypatch):
     assert "panel-cajero-b" not in html_cajero
     assert "$ 363,00" in html_cajero
     assert "$ 605,00" not in html_cajero
+    operaciones_cajero = html_cajero.split('id="dashboard-operation-rows">', 1)[
+        1
+    ].split("</tbody>", 1)[0]
+    assert operaciones_cajero.count('data-operation-row="') == 1
+    assert "panel-cajero-a" in operaciones_cajero
 
 
 def test_admin_asigna_plan_al_negocio_y_cajero_lo_hereda(authenticated_client):
@@ -2107,3 +2180,34 @@ def test_crear_cliente_permite_elegir_avatar(authenticated_client):
     with client.application.app_context():
         cliente = Cliente.query.filter_by(cuit="20999999998").one()
         assert cliente.avatar == "avatars/avatar_dorado.svg"
+
+
+def test_consumidor_final_aparece_en_clientes_y_muestra_compras(
+    authenticated_client, monkeypatch
+):
+    client, _ = authenticated_client
+    ingresar_como_cliente(client, monkeypatch)
+
+    listado = client.get("/clientes")
+    assert listado.status_code == 200
+    assert b"Consumidor" in listado.data
+    assert b"Final" in listado.data
+
+    with client.application.app_context():
+        consumidor = Cliente.query.filter_by(es_consumidor_final=True).one()
+        consumidor_id = consumidor.id
+        db.session.add(
+            Movimiento(
+                cliente_id=consumidor_id,
+                tipo="venta",
+                monto=425.50,
+                descripcion="Compra en punto de venta",
+            )
+        )
+        db.session.commit()
+
+    dashboard = client.get(f"/clientes/{consumidor_id}")
+    assert dashboard.status_code == 200
+    assert b"Consumidor Final" in dashboard.data
+    assert b"$ 425,50" in dashboard.data
+    assert b"Compra en punto de venta" in dashboard.data

@@ -38,6 +38,19 @@
         th, td { padding: 10px 12px; border-bottom: 1px solid #e8edf5; text-align: left; }
         th { color: #475569; font-size: 13px; }
         td { font-size: 14px; }
+        .dia-seleccionado { background: #eff6ff; font-weight: 700; }
+        .timeline { margin: 0; padding: 0; list-style: none; }
+        .timeline-item { display: grid; grid-template-columns: 72px 1fr; gap: 14px; }
+        .timeline-hora { padding-top: 18px; color: #64748b; font-weight: 700; }
+        .operacion { margin-bottom: 12px; padding: 16px; border: 1px solid #e5eaf4; border-radius: 12px; background: linear-gradient(145deg, #fff, #f8faff); }
+        .operacion-cabecera, .operacion-meta { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+        .operacion-cabecera strong { color: #1e3a8a; }
+        .operacion-meta, .operacion-items, .operacion-pagos { margin-top: 8px; color: #64748b; font-size: 14px; }
+        .workflow-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+        .workflow-step { padding: 16px; border: 1px solid #dbeafe; border-radius: 12px; background: #eff6ff; }
+        .workflow-step h3 { color: #1e3a8a; }
+        .workflow-step ul { margin: 8px 0 0; padding-left: 20px; color: #475569; }
+        .workflow-step li + li { margin-top: 6px; }
         .vacio { color: #64748b; }
         .flash { padding: 12px; border-radius: 8px; background: #e0e7ff; }
         @media (max-width: 640px) {
@@ -126,12 +139,21 @@
                 <div class="table-wrap">
                     <table>
                         <thead>
-                            <tr><th>Fecha</th><th>Ventas</th><th>Unidades</th><th>Diferencia absoluta</th><th>Diferencia neta</th></tr>
+                            <tr><th>Fecha</th><th>Operaciones</th><th>Ventas</th><th>Unidades</th><th>Diferencia absoluta</th><th>Diferencia neta</th></tr>
                         </thead>
                         <tbody>
                             {% for dia, datos in dias|reverse %}
-                                <tr>
-                                    <td>{{ dia[8:10] }}/{{ dia[5:7] }}/{{ dia[0:4] }}</td>
+                                <tr {% if dia == fecha_seleccionada %}class="dia-seleccionado"{% endif %}>
+                                    <td>
+                                        {% if puede_ver_detalle %}
+                                            <a href="{{ url_for('core.estadisticas_cajeros', cajero_id=seleccionado.id, dia=dia) }}">
+                                                {{ dia[8:10] }}/{{ dia[5:7] }}/{{ dia[0:4] }} · Ver día
+                                            </a>
+                                        {% else %}
+                                            {{ dia[8:10] }}/{{ dia[5:7] }}/{{ dia[0:4] }}
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ datos.operaciones }}</td>
                                     <td>{{ datos.ventas|ars }}</td>
                                     <td>{{ datos.unidades }}</td>
                                     <td>{{ datos.diferencia_abs|ars }}</td>
@@ -142,6 +164,68 @@
                     </table>
                 </div>
             </section>
+
+            {% if puede_ver_detalle %}
+                <section class="panel" id="operaciones-del-dia">
+                    <h2>Operaciones del día · {{ fecha_seleccionada[8:10] }}/{{ fecha_seleccionada[5:7] }}/{{ fecha_seleccionada[0:4] }}</h2>
+                    {% if operaciones_dia %}
+                        <ol class="timeline">
+                            {% for operacion in operaciones_dia %}
+                                <li class="timeline-item">
+                                    <time class="timeline-hora">{{ operacion.hora.strftime('%H:%M') }}</time>
+                                    <article class="operacion">
+                                        <div class="operacion-cabecera">
+                                            <strong>Venta #{{ operacion.id }} · {{ operacion.cliente }}</strong>
+                                            <span>{{ operacion.estado }}</span>
+                                        </div>
+                                        <div class="operacion-meta">
+                                            <span>Cajero: {{ operacion.cajero }}</span>
+                                            <strong>Total: {{ operacion.total|ars }}</strong>
+                                        </div>
+                                        <div class="operacion-items">
+                                            {% for item in operacion.productos %}
+                                                <div>{{ item.cantidad }} × {{ item.nombre }} · {{ item.subtotal|ars }}</div>
+                                            {% endfor %}
+                                        </div>
+                                        <div class="operacion-pagos">
+                                            {% if operacion.pagos %}
+                                                Pagos:
+                                                {% for pago in operacion.pagos %}
+                                                    {{ pago.medio|capitalize }} {{ pago.monto|ars }}{% if not loop.last %} · {% endif %}
+                                                {% endfor %}
+                                            {% else %}
+                                                Sin pagos registrados · {{ operacion.total_pagado|ars }} abonado
+                                            {% endif %}
+                                        </div>
+                                    </article>
+                                </li>
+                            {% endfor %}
+                        </ol>
+                    {% else %}
+                        <p class="vacio">No hubo operaciones para este cajero en el día seleccionado.</p>
+                    {% endif %}
+                </section>
+
+                <section class="panel" id="flujo-de-trabajo">
+                    <h2>Flujo de trabajo del día</h2>
+                    <p class="vacio">Las operaciones se agrupan según el cobro y el estado real de la caja.</p>
+                    <div class="workflow-grid">
+                        {% for etapa in etapas_flujo %}
+                            <article class="workflow-step">
+                                <h3>{{ etapa.titulo }}</h3>
+                                <strong>{{ etapa.operaciones|length }} operaciones</strong>
+                                {% if etapa.operaciones %}
+                                    <ul>
+                                        {% for operacion in etapa.operaciones %}
+                                            <li>Venta #{{ operacion.id }} · {{ operacion.hora.strftime('%H:%M') }} · {{ operacion.total|ars }}</li>
+                                        {% endfor %}
+                                    </ul>
+                                {% endif %}
+                            </article>
+                        {% endfor %}
+                    </div>
+                </section>
+            {% endif %}
         {% endif %}
 
         {% if puede_ver_ranking %}
@@ -209,90 +293,137 @@
     <script>
         const dailyData = {{ dias|tojson }};
         const canvas = document.getElementById('ventasChart');
+        const primaryColor = {{ app_primary_color|tojson }};
+        let chartLayout = null;
+
+        function dibujarBarra(ctx, x, y, width, height, radius) {
+            const corner = Math.min(radius, width / 2, height);
+            ctx.beginPath();
+            ctx.moveTo(x, y + height);
+            ctx.lineTo(x, y + corner);
+            ctx.quadraticCurveTo(x, y, x + corner, y);
+            ctx.lineTo(x + width - corner, y);
+            ctx.quadraticCurveTo(x + width, y, x + width, y + corner);
+            ctx.lineTo(x + width, y + height);
+            ctx.closePath();
+            ctx.fill();
+        }
 
         function dibujarGrafico() {
             if (!canvas || dailyData.length === 0) return;
             const width = canvas.clientWidth;
             const height = canvas.clientHeight;
+            if (!width || !height) return;
             const ratio = window.devicePixelRatio || 1;
             canvas.width = width * ratio;
             canvas.height = height * ratio;
             const ctx = canvas.getContext('2d');
             ctx.scale(ratio, ratio);
 
-            const padding = { top: 16, right: 12, bottom: 34, left: 68 };
+            const padding = { top: 22, right: 18, bottom: 38, left: 76 };
             const chartWidth = width - padding.left - padding.right;
             const chartHeight = height - padding.top - padding.bottom;
             const values = dailyData.map(([, data]) => data.ventas);
-            const max = Math.max(...values, 1);
-            const step = max / 4;
+            const max = Math.max(...values, 4);
+            const step = Math.ceil(max / 4);
+            const axisMax = step * 4;
             const ars = new Intl.NumberFormat('es-AR', {
                 notation: 'compact',
                 maximumFractionDigits: 1
             });
+            const primary = primaryColor ||
+                getComputedStyle(document.documentElement)
+                    .getPropertyValue('--app-primary').trim() || '#2563eb';
+            const muted = getComputedStyle(document.documentElement)
+                .getPropertyValue('--app-muted').trim() || '#64748b';
+            const border = getComputedStyle(document.documentElement)
+                .getPropertyValue('--app-border').trim() || '#e2e8f0';
+            const slotWidth = chartWidth / dailyData.length;
+            const barWidth = Math.max(3, Math.min(20, slotWidth * .66));
 
             ctx.clearRect(0, 0, width, height);
-            ctx.font = '12px Arial';
+            ctx.font = '12px system-ui, Arial, sans-serif';
             ctx.textBaseline = 'middle';
             for (let i = 0; i <= 4; i++) {
                 const y = padding.top + chartHeight - (chartHeight * i / 4);
-                ctx.strokeStyle = '#e8edf5';
+                ctx.strokeStyle = border;
+                ctx.lineWidth = 1;
                 ctx.beginPath();
                 ctx.moveTo(padding.left, y);
                 ctx.lineTo(width - padding.right, y);
                 ctx.stroke();
-                ctx.fillStyle = '#718096';
+                ctx.fillStyle = muted;
                 ctx.textAlign = 'right';
-                ctx.fillText('$ ' + ars.format(step * i), padding.left - 10, y);
+                ctx.fillText('$ ' + ars.format(step * i), padding.left - 12, y);
             }
 
-            const points = values.map((value, index) => ({
-                x: padding.left + chartWidth * index / Math.max(values.length - 1, 1),
-                y: padding.top + chartHeight - chartHeight * value / max
-            }));
-            const area = ctx.createLinearGradient(0, padding.top, 0, height - padding.bottom);
-            area.addColorStop(0, 'rgba(37, 99, 235, .24)');
-            area.addColorStop(1, 'rgba(37, 99, 235, .01)');
-            ctx.beginPath();
-            ctx.moveTo(points[0].x, height - padding.bottom);
-            points.forEach(point => ctx.lineTo(point.x, point.y));
-            ctx.lineTo(points[points.length - 1].x, height - padding.bottom);
-            ctx.closePath();
-            ctx.fillStyle = area;
-            ctx.fill();
+            dailyData.forEach(([date, data], index) => {
+                const barHeight = chartHeight * data.ventas / axisMax;
+                const x = padding.left + slotWidth * index + (slotWidth - barWidth) / 2;
+                const visibleBarHeight = Math.max(barHeight, 1);
+                const y = padding.top + chartHeight - visibleBarHeight;
+                const gradient = ctx.createLinearGradient(0, y, 0, padding.top + chartHeight);
+                gradient.addColorStop(0, '#38bdf8');
+                gradient.addColorStop(.45, primary);
+                gradient.addColorStop(1, '#4338ca');
+                ctx.fillStyle = gradient;
+                ctx.shadowColor = 'rgba(30, 58, 138, .18)';
+                ctx.shadowBlur = 7;
+                ctx.shadowOffsetY = 3;
+                dibujarBarra(
+                    ctx,
+                    x,
+                    y,
+                    barWidth,
+                    visibleBarHeight,
+                    Math.min(5, barWidth / 2)
+                );
+                ctx.shadowColor = 'transparent';
+                ctx.shadowBlur = 0;
+                ctx.shadowOffsetY = 0;
 
-            ctx.beginPath();
-            points.forEach((point, index) => {
-                if (index === 0) ctx.moveTo(point.x, point.y);
-                else ctx.lineTo(point.x, point.y);
-            });
-            ctx.strokeStyle = '#2563eb';
-            ctx.lineWidth = 3;
-            ctx.lineJoin = 'round';
-            ctx.stroke();
-            points.forEach(point => {
-                ctx.beginPath();
-                ctx.arc(point.x, point.y, 3.5, 0, Math.PI * 2);
-                ctx.fillStyle = '#fff';
-                ctx.fill();
-                ctx.strokeStyle = '#2563eb';
-                ctx.lineWidth = 2;
-                ctx.stroke();
+                const labelInterval = Math.ceil(dailyData.length / 8);
+                if (index % labelInterval === 0 || index === dailyData.length - 1) {
+                    ctx.fillStyle = muted;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'top';
+                    ctx.fillText(
+                        date.slice(8, 10) + '/' + date.slice(5, 7),
+                        padding.left + slotWidth * index + slotWidth / 2,
+                        height - padding.bottom + 12
+                    );
+                }
             });
 
-            ctx.fillStyle = '#718096';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'top';
-            const labelIndices = [0, Math.floor((values.length - 1) / 2), values.length - 1];
-            labelIndices.forEach(index => {
-                const [date] = dailyData[index];
-                const label = date.slice(8, 10) + '/' + date.slice(5, 7);
-                ctx.fillText(label, points[index].x, height - padding.bottom + 10);
-            });
+            chartLayout = { left: padding.left, slotWidth: slotWidth };
+            canvas.setAttribute(
+                'aria-label',
+                'Ventas por día durante los últimos 30 días; gráfico de barras con degradado'
+            );
         }
+
+        canvas.addEventListener('pointermove', event => {
+            if (!chartLayout) return;
+            const bounds = canvas.getBoundingClientRect();
+            const x = event.clientX - bounds.left - chartLayout.left;
+            const index = Math.floor(x / chartLayout.slotWidth);
+            if (index < 0 || index >= dailyData.length) return;
+            const [date, data] = dailyData[index];
+            const label = date.slice(8, 10) + '/' + date.slice(5, 7) + '/' + date.slice(0, 4);
+            const total = new Intl.NumberFormat('es-AR', {
+                style: 'currency',
+                currency: 'ARS'
+            }).format(data.ventas);
+            canvas.title = label + ' · ' + total + ' · ' + data.operaciones + ' operaciones';
+        });
 
         dibujarGrafico();
         window.addEventListener('resize', dibujarGrafico);
+        window.addEventListener('load', dibujarGrafico);
+        new MutationObserver(dibujarGrafico).observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['data-theme']
+        });
     </script>
 </body>
 </html>
