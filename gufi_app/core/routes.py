@@ -4,9 +4,12 @@ import re
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from functools import wraps
+from io import BytesIO
+from urllib.parse import urljoin, urlsplit
 
 from flask import (
     Blueprint,
+    Response,
     abort,
     current_app,
     flash,
@@ -24,6 +27,8 @@ from flask_login import (
     login_user,
     logout_user,
 )
+import qrcode
+from qrcode.image.svg import SvgPathImage
 from sqlalchemy import create_engine, func, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import joinedload, sessionmaker
@@ -138,6 +143,63 @@ def init_cliente_db(tenant_id):
     db.metadata.create_all(engine)
     _ensure_database_compatibility(engine)
     engine.dispose()
+
+
+def _producto_publico(producto_id, tenant_id):
+    if tenant_id is None:
+        producto = db.session.get(Producto, producto_id)
+        return producto if producto and producto.activo else None
+
+    tenant = db.session.get(Usuario, tenant_id)
+    if tenant is None or tenant.rol != "cliente" or not tenant.activo:
+        return None
+
+    database_path = get_cliente_db_path(tenant_id)
+    if not os.path.isfile(database_path):
+        return None
+    engine = create_engine(f"sqlite:///{database_path}")
+    db_sess = sessionmaker(bind=engine)()
+    try:
+        producto = db_sess.get(Producto, producto_id)
+        return producto if producto and producto.activo else None
+    finally:
+        db_sess.close()
+        engine.dispose()
+
+
+def _tenant_id_de_qr():
+    raw_tenant_id = request.args.get("tenant_id") or request.args.get("tenat_id")
+    if raw_tenant_id is None:
+        return None
+    try:
+        return int(raw_tenant_id)
+    except ValueError:
+        abort(404)
+
+
+def _url_producto_publico_qr(producto_id, tenant_id):
+    endpoint = "core.ver_producto_publico"
+    values = {"producto_id": producto_id, "tenant_id": tenant_id}
+    base_url = current_app.config.get("QR_PUBLIC_BASE_URL", "").strip()
+    if not base_url:
+        return url_for(endpoint, **values, _external=True)
+
+    parsed_url = urlsplit(base_url)
+    if (
+        parsed_url.scheme not in ("http", "https")
+        or not parsed_url.netloc
+        or not parsed_url.hostname
+        or parsed_url.username is not None
+        or parsed_url.password is not None
+        or parsed_url.query
+        or parsed_url.fragment
+    ):
+        raise ValueError(
+            "GUFI_PUBLIC_URL debe ser una URL http(s) sin query ni fragmento."
+        )
+
+    path = url_for(endpoint, **values)
+    return urljoin(base_url.rstrip("/") + "/", path.lstrip("/"))
 
 
 def rol_requerido(*roles, permiso=None):
@@ -443,7 +505,27 @@ def seleccionar_tenant(tenant_id):
     session["tenant_activo"] = tenant_id
     session.pop("caja_activa_id", None)
     session.pop("caja_activa_tenant_id", None)
+    session.pop("producto_qr_pendiente", None)
     flash(f"Ahora administrás el cliente {tenant.username}.", "success")
+    if request.args.get("next") == "pos":
+        producto_id = request.args.get("producto_id", type=int)
+        if producto_id is not None and producto_id > 0:
+            session["producto_qr_pendiente"] = {
+                "producto_id": producto_id,
+                "tenant_id": tenant_id,
+            }
+            return redirect(url_for("core.punto_de_venta", producto_id=producto_id))
+        return redirect(url_for("core.punto_de_venta"))
+    if request.args.get("next") == "producto":
+        producto_id = request.args.get("producto_id", type=int)
+        if producto_id is not None and producto_id > 0:
+            return redirect(
+                url_for(
+                    "core.ver_producto_publico",
+                    producto_id=producto_id,
+                    tenant_id=tenant_id,
+                )
+            )
     if request.args.get("next") == "estadisticas":
         params = {}
         cajero_id = request.args.get("cajero_id", type=int)
@@ -460,6 +542,7 @@ def limpiar_tenant():
     session.pop("tenant_activo", None)
     session.pop("caja_activa_id", None)
     session.pop("caja_activa_tenant_id", None)
+    session.pop("producto_qr_pendiente", None)
     flash("Volviste a la vista global de administrador.", "success")
     return redirect(url_for("core.panel"))
 
@@ -1881,10 +1964,24 @@ def punto_de_venta():
     if not _pos_tiene_tenant_activo():
         return redirect(url_for("core.panel"))
 
+    tenant_id = get_tenant_id()
+    producto_id_inicial = request.args.get("producto_id", type=int)
+    pendiente = session.get("producto_qr_pendiente")
+    if producto_id_inicial is None and isinstance(pendiente, dict):
+        if pendiente.get("tenant_id") == tenant_id:
+            producto_id_inicial = pendiente.get("producto_id")
+        else:
+            session.pop("producto_qr_pendiente", None)
+
     db_sess = get_db_session()
     try:
         caja = _caja_operativa(db_sess)
         if caja is None:
+            if producto_id_inicial and producto_id_inicial > 0:
+                session["producto_qr_pendiente"] = {
+                    "producto_id": producto_id_inicial,
+                    "tenant_id": tenant_id,
+                }
             flash("Abrí o seleccioná una caja antes de iniciar una venta.", "error")
             return redirect(url_for("core.cajas"))
 
@@ -1921,6 +2018,25 @@ def punto_de_venta():
             .order_by(Producto.nombre, ProductoAlmacen.almacen_id)
             .all()
         )
+        almacen_id_inicial = None
+        if producto_id_inicial is not None:
+            opciones_producto = [
+                item
+                for item in productos_en_almacen
+                if item.producto_id == producto_id_inicial
+            ]
+            if opciones_producto:
+                almacen_id_inicial = max(
+                    opciones_producto,
+                    key=lambda item: (item.cantidad, -item.almacen_id),
+                ).almacen_id
+                session.pop("producto_qr_pendiente", None)
+            else:
+                flash(
+                    "El producto escaneado no tiene stock cargado para vender.",
+                    "warning",
+                )
+                session.pop("producto_qr_pendiente", None)
         efectivo_esperado = _efectivo_esperado(db_sess, caja)
     finally:
         db_sess.close()
@@ -1934,6 +2050,8 @@ def punto_de_venta():
         clientes=clientes_lista,
         almacenes=almacenes_lista,
         productos_en_almacen=productos_en_almacen,
+        producto_id_inicial=producto_id_inicial if almacen_id_inicial else None,
+        almacen_id_inicial=almacen_id_inicial,
     )
 
 
@@ -2226,7 +2344,118 @@ def productos():
         user=current_user,
         productos=lista,
         paginas_productos=max(1, (len(lista) + 9) // 10),
+        tenant_id=get_tenant_id(),
     )
+
+
+@core_bp.route("/producto/<int:producto_id>")
+def ver_producto_publico(producto_id):
+    tenant_id = _tenant_id_de_qr()
+    producto = _producto_publico(producto_id, tenant_id)
+    if producto is None:
+        abort(404)
+
+    puede_operar_punto_de_venta = bool(
+        current_user.is_authenticated
+        and tenant_id is not None
+        and current_user.rol in ("admin", "cliente", "administrador", "cajero")
+        and current_user.puede_operar_caja
+        and get_tenant_id() == tenant_id
+        and get_plan_actual() == "inventario"
+    )
+    caja_abierta = False
+    if puede_operar_punto_de_venta:
+        db_sess = get_db_session()
+        try:
+            caja_abierta = _caja_operativa(db_sess) is not None
+        finally:
+            db_sess.close()
+
+    return render_template(
+        "producto_publico.html",
+        config=current_app.config,
+        producto=producto,
+        tenant_id=tenant_id,
+        puede_operar_punto_de_venta=puede_operar_punto_de_venta,
+        caja_abierta=caja_abierta,
+        puede_seleccionar_negocio=(
+            current_user.is_authenticated
+            and current_user.rol == "admin"
+            and tenant_id is not None
+            and get_tenant_id() != tenant_id
+        ),
+    )
+
+
+@core_bp.route("/producto/<int:producto_id>/agregar", methods=["POST"])
+@login_required
+@rol_requerido(
+    "admin", "cliente", "administrador", "cajero", permiso="puede_operar_caja"
+)
+def agregar_producto_qr(producto_id):
+    tenant_id = _tenant_id_de_qr()
+    if _producto_publico(producto_id, tenant_id) is None:
+        abort(404)
+
+    if (
+        current_user.rol == "admin"
+        and tenant_id is not None
+        and get_tenant_id() != tenant_id
+    ):
+        return redirect(
+            url_for(
+                "core.seleccionar_tenant",
+                tenant_id=tenant_id,
+                next="pos",
+                producto_id=producto_id,
+            )
+        )
+    if (
+        tenant_id is None
+        or get_tenant_id() != tenant_id
+        or get_plan_actual() != "inventario"
+        or not current_user.puede_operar_caja
+    ):
+        abort(403)
+
+    db_sess = get_db_session()
+    try:
+        caja = _caja_operativa(db_sess)
+    finally:
+        db_sess.close()
+    if caja is None:
+        session["producto_qr_pendiente"] = {
+            "producto_id": producto_id,
+            "tenant_id": tenant_id,
+        }
+        flash("Abrí o seleccioná una caja para agregar el producto.", "warning")
+        return redirect(url_for("core.cajas"))
+
+    return redirect(url_for("core.punto_de_venta", producto_id=producto_id))
+
+
+@core_bp.route("/productos/<int:producto_id>/qr")
+@login_required
+def qr_producto(producto_id):
+    tenant_id = _tenant_id_de_qr()
+    producto = _producto_publico(producto_id, tenant_id)
+    if producto is None:
+        abort(404)
+
+    url_producto = _url_producto_publico_qr(producto_id, tenant_id)
+    codigo = qrcode.QRCode(
+        error_correction=qrcode.constants.ERROR_CORRECT_M,
+        box_size=8,
+        border=2,
+    )
+    codigo.add_data(url_producto)
+    codigo.make(fit=True)
+    imagen = codigo.make_image(image_factory=SvgPathImage)
+    salida = BytesIO()
+    imagen.save(salida)
+    respuesta = Response(salida.getvalue(), mimetype="image/svg+xml")
+    respuesta.headers["Cache-Control"] = "private, max-age=3600"
+    return respuesta
 
 
 @core_bp.route("/productos/crear", methods=["GET", "POST"])

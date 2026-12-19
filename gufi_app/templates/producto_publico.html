@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ producto.nombre }} - {{ config.APP_NAME }}</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; padding: 20px; }
+        .producto-publico {
+            width: min(100%, 620px);
+            margin: 5vh auto;
+            padding: clamp(20px, 5vw, 36px);
+            border: 1px solid var(--app-border);
+            border-radius: 20px;
+            background: var(--app-surface);
+            box-shadow: var(--app-shadow);
+        }
+        .producto-publico img {
+            display: block;
+            width: min(100%, 360px);
+            max-height: 320px;
+            margin: 0 auto 24px;
+            border-radius: 14px;
+            object-fit: contain;
+        }
+        .producto-publico h1 { margin: 0 0 12px; }
+        .producto-descripcion { color: var(--app-muted); line-height: 1.65; }
+        .producto-precio {
+            margin: 22px 0 0;
+            color: var(--app-primary);
+            font-size: clamp(1.7rem, 7vw, 2.4rem);
+            font-weight: 800;
+        }
+        .producto-acciones { margin-top: 24px; }
+        .producto-acciones button,
+        .producto-acciones a {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 48px;
+            padding: 12px 18px;
+            border: 0;
+            border-radius: 10px;
+            background: var(--app-primary);
+            color: #fff !important;
+            font: inherit;
+            font-weight: 700;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        @media (max-width: 640px) {
+            body { padding: 12px; }
+            .producto-publico { margin: 12px auto; }
+        }
+    </style>
+    <script src="{{ url_for('static', filename='app-theme.js') }}"
+            data-primary-color="{{ app_primary_color }}"
+            data-theme-key="{{ app_theme_key }}" defer></script>
+</head>
+<body>
+    <main class="producto-publico">
+        <img src="{{ static_image_url(producto.imagen) }}" alt="{{ producto.nombre }}">
+        <h1>{{ producto.nombre }}</h1>
+        {% if producto.descripcion %}
+            <p class="producto-descripcion">{{ producto.descripcion }}</p>
+        {% endif %}
+        <p class="producto-precio">{{ producto.precio|ars }}</p>
+        {% if puede_operar_punto_de_venta %}
+            <form class="producto-acciones" method="post"
+                  action="{{ url_for('core.agregar_producto_qr', producto_id=producto.id, tenant_id=tenant_id) }}">
+                <button type="submit">
+                    {% if caja_abierta %}
+                        Agregar al punto de venta
+                    {% else %}
+                        Abrir o seleccionar una caja para agregar
+                    {% endif %}
+                </button>
+            </form>
+        {% elif puede_seleccionar_negocio %}
+            <div class="producto-acciones">
+                <a href="{{ url_for('core.seleccionar_tenant', tenant_id=tenant_id, next='producto', producto_id=producto.id) }}">
+                    Seleccionar este negocio para vender
+                </a>
+            </div>
+        {% endif %}
+    </main>
+</body>
+</html>

@@ -9,10 +9,9 @@
     </title>
     <style>
         body {
-            font-family: Arial, sans-serif;
             background: #f4f6f8;
             margin: 0;
-            padding: 20px;
+            padding: clamp(12px, 2vw, 32px);
         }
 
         .encabezado {
@@ -25,7 +24,7 @@
             padding: 16px 20px;
             border-radius: 12px;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
-            max-width: 1200px;
+            width: min(100%, 1760px);
             margin: 0 auto 20px auto;
         }
 
@@ -108,12 +107,16 @@
         .contenedor-principal {
             display: flex;
             gap: 20px;
-            max-width: 1200px;
+            width: min(100%, 1760px);
             margin: 0 auto;
+            align-items: flex-start;
         }
 
         .menu-lateral {
-            flex: 0 0 280px;
+            display: flex;
+            flex-direction: column;
+            flex: 0 0 clamp(240px, 19vw, 320px);
+            min-height: calc(100vh - 64px);
             background: white;
             padding: 20px;
             border-radius: 12px;
@@ -160,8 +163,34 @@
             background: #c7d2fe;
         }
 
+        .menu-lateral a.menu-game-link {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 52px;
+            height: 52px;
+            margin: auto auto 0;
+            padding: 10px;
+            border: 0;
+            border-radius: 16px;
+            background: var(--app-primary);
+            color: #fff !important;
+            box-shadow: 0 8px 20px color-mix(in srgb, var(--app-primary), transparent 68%);
+        }
+
+        .menu-game-link svg {
+            width: 28px;
+            height: 28px;
+            fill: none;
+            stroke: currentColor;
+            stroke-width: 1.8;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+        }
+
         .estadisticas {
             flex: 1;
+            min-width: 0;
             background: white;
             padding: 30px;
             border-radius: 12px;
@@ -276,6 +305,105 @@
             color: #64748b;
         }
 
+        .dashboard-controls {
+            display: flex;
+            align-items: end;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+
+        .dashboard-controls label {
+            display: grid;
+            gap: 5px;
+            color: #64748b;
+            font-size: 13px;
+            font-weight: 600;
+        }
+
+        .dashboard-controls select {
+            min-width: 190px;
+            padding: 9px 11px;
+            border: 1px solid #dbe2ea;
+            border-radius: 8px;
+            background: #fff;
+            color: #1f2937;
+        }
+
+        .dashboard-metric-options {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px 14px;
+            margin: 12px 0 16px;
+        }
+
+        .dashboard-metric-options label {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            color: #64748b;
+            font-size: 13px;
+        }
+
+        .dashboard-metric-options input {
+            accent-color: var(--app-primary);
+        }
+
+        .dashboard-chart {
+            min-height: 250px;
+            padding: 14px;
+            border: 1px solid #e6eaf2;
+            border-radius: 12px;
+            background: linear-gradient(145deg, #fff, #f8f9fd);
+        }
+
+        .dashboard-chart canvas {
+            display: block;
+            width: 100%;
+            height: 220px;
+        }
+
+        .dashboard-content-loading {
+            min-height: 180px;
+            opacity: .55;
+            pointer-events: none;
+        }
+
+        .dashboard-navigation-error {
+            padding: 14px;
+            border: 1px solid #fecaca;
+            border-radius: 9px;
+            background: #fef2f2;
+            color: #991b1b;
+        }
+
+        .estadisticas > .panel,
+        .estadisticas > main,
+        .estadisticas > .contenedor,
+        .estadisticas > .content {
+            max-width: none !important;
+            width: 100%;
+            margin: 0;
+        }
+
+        .estadisticas > .panel {
+            box-sizing: border-box;
+        }
+
+        .mobile-menu-toggle {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-height: 44px;
+            margin: 0 auto 12px;
+            padding: 9px 16px;
+            border: 0;
+            border-radius: 10px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
         @media (max-width: 1100px) {
             .encabezado {
                 grid-template-columns: 220px minmax(0, 1fr);
@@ -305,10 +433,31 @@
                 flex-direction: column;
             }
             .menu-lateral {
+                display: none;
                 flex: 1;
+                min-height: 0;
                 position: static;
                 max-height: none;
                 overflow: visible;
+            }
+            .contenedor-principal.mobile-menu-open .menu-lateral {
+                display: block;
+            }
+            .mobile-menu-toggle {
+                display: flex;
+            }
+        }
+
+        @media (min-width: 1600px) {
+            .dashboard-cards {
+                grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+                gap: 16px;
+            }
+            .estadisticas {
+                padding: clamp(30px, 2.5vw, 48px);
+            }
+            .dashboard-card strong {
+                font-size: clamp(21px, 1.35vw, 28px);
             }
         }
     </style>
@@ -360,8 +509,12 @@
 
     {% include "_notificaciones_modal.html" %}
 
+    <button class="mobile-menu-toggle" id="mobile-menu-toggle"
+            type="button" aria-controls="panel-sidebar" aria-expanded="false">
+        Abrir menú
+    </button>
     <div class="contenedor-principal">
-        <div class="menu-lateral">
+        <div class="menu-lateral" id="panel-sidebar">
             <h3>Panel</h3>
 
             {% if user.rol == 'admin' %}
@@ -378,8 +531,6 @@
                     <a href="{{ url_for('core.punto_de_venta') }}">Punto de venta</a>
                     <a href="{{ url_for('core.cajas') }}">Cajas</a>
                 {% endif %}
-                <a href="{{ url_for('core.juego') }}">Jugar un recreo retro</a>
-                <a href="{{ url_for('core.ranking') }}">Ver ranking del juego</a>
             {% elif user.rol == 'cliente' %}
                 <a href="{{ url_for('core.usuarios') }}">Gestionar usuarios</a>
                 <a href="{{ url_for('core.clientes') }}">Gestionar clientes</a>
@@ -388,8 +539,6 @@
                     <a href="{{ url_for('core.punto_de_venta') }}">Punto de venta</a>
                     <a href="{{ url_for('core.cajas') }}">Cajas</a>
                 {% endif %}
-                <a href="{{ url_for('core.juego') }}">Jugar un recreo retro</a>
-                <a href="{{ url_for('core.ranking') }}">Ver ranking del juego</a>
             {% elif user.rol == 'administrador' %}
                 {% if user.puede_crear_cajeros %}
                     <a href="{{ url_for('core.usuarios') }}">Gestionar usuarios</a>
@@ -408,13 +557,18 @@
                 {% endif %}
                 <a href="{{ url_for('core.clientes') }}">Ver clientes</a>
                 <a href="{{ url_for('core.productos') }}">Ver productos</a>
-                <a href="{{ url_for('core.juego') }}">Jugar un recreo retro</a>
-                <a href="{{ url_for('core.ranking') }}">Ver ranking del juego</a>
             {% endif %}
 
             {% if plan == 'inventario' and (user.rol != 'admin' or tenant_activo) and (user.rol != 'administrador' or user.puede_gestionar_stock) %}
                 <a href="{{ url_for('inventario.dashboard') }}">Almacenes</a>
             {% endif %}
+            <a class="menu-game-link" href="{{ url_for('core.juego') }}"
+               aria-label="Abrir el juego" title="Abrir el juego">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M7.5 9h9a4.5 4.5 0 0 1 4.4 5.4l-.5 2.2a2.5 2.5 0 0 1-4.1 1.3L13.5 16h-3l-2.8 1.9a2.5 2.5 0 0 1-4.1-1.3l-.5-2.2A4.5 4.5 0 0 1 7.5 9Z"/>
+                    <path d="M8 11v4m-2-2h4m6-1h.01M18 14h.01"/>
+                </svg>
+            </a>
         </div>
 
         <div class="estadisticas">
@@ -457,33 +611,64 @@
                             {% endif %}
                             <article class="dashboard-card">
                                 <span>Cajeros</span>
-                                <strong>{{ resumen_panel.cajeros }}</strong>
+                                <strong data-panel-metric="cajeros">{{ resumen_panel.cajeros }}</strong>
                             </article>
                             <article class="dashboard-card">
                                 <span>Ventas</span>
-                                <strong>{{ resumen_panel.ventas|ars }}</strong>
+                                <strong data-panel-metric="ventas">{{ resumen_panel.ventas|ars }}</strong>
                             </article>
                             <article class="dashboard-card">
                                 <span>Operaciones</span>
-                                <strong>{{ resumen_panel.cantidad_ventas }}</strong>
+                                <strong data-panel-metric="cantidad_ventas">{{ resumen_panel.cantidad_ventas }}</strong>
                             </article>
                             <article class="dashboard-card">
                                 <span>Unidades vendidas</span>
-                                <strong>{{ resumen_panel.unidades }}</strong>
+                                <strong data-panel-metric="unidades">{{ resumen_panel.unidades }}</strong>
                             </article>
                             <article class="dashboard-card">
                                 <span>Diferencia absoluta</span>
-                                <strong>{{ resumen_panel.diferencia_abs|ars }}</strong>
+                                <strong data-panel-metric="diferencia_abs">{{ resumen_panel.diferencia_abs|ars }}</strong>
                             </article>
                             <article class="dashboard-card">
                                 <span>Diferencia neta</span>
-                                <strong>{{ resumen_panel.diferencia_neta|ars }}</strong>
+                                <strong data-panel-metric="diferencia_neta">{{ resumen_panel.diferencia_neta|ars }}</strong>
                             </article>
                         </div>
                     </section>
 
                     <section class="dashboard-section">
                         <h3>Estadísticas de cajeros</h3>
+                        {% if estadisticas_cajeros_panel %}
+                            <div class="dashboard-controls">
+                                <label for="dashboard-cashier">Cajero
+                                    <select id="dashboard-cashier">
+                                        <option value="all">Todos</option>
+                                        {% for cajero in estadisticas_cajeros_panel %}
+                                            <option value="{{ loop.index0 }}">{{ cajero.nombre }}{% if user.rol == 'admin' %} · {{ cajero.negocio }}{% endif %}</option>
+                                        {% endfor %}
+                                    </select>
+                                </label>
+                                <label for="dashboard-metric">Gráfico
+                                    <select id="dashboard-metric">
+                                        <option value="ventas">Ventas</option>
+                                        <option value="cantidad_ventas">Operaciones</option>
+                                        <option value="unidades">Unidades</option>
+                                        <option value="diferencia_abs">Diferencia absoluta</option>
+                                        <option value="diferencia_neta">Diferencia neta</option>
+                                    </select>
+                                </label>
+                            </div>
+                            <div class="dashboard-metric-options" aria-label="Estadísticas visibles">
+                                <label><input type="checkbox" data-dashboard-card="ventas" checked> Ventas</label>
+                                <label><input type="checkbox" data-dashboard-card="cantidad_ventas" checked> Operaciones</label>
+                                <label><input type="checkbox" data-dashboard-card="unidades" checked> Unidades</label>
+                                <label><input type="checkbox" data-dashboard-card="diferencia_abs" checked> Diferencia absoluta</label>
+                                <label><input type="checkbox" data-dashboard-card="diferencia_neta" checked> Diferencia neta</label>
+                            </div>
+                            <div class="dashboard-chart">
+                                <canvas id="dashboard-chart" role="img" aria-label="Gráfico de estadísticas de cajeros"></canvas>
+                            </div>
+                        {% endif %}
                         {% if estadisticas_cajeros_panel %}
                             <div class="table-wrap">
                                 <table class="dashboard-table">
@@ -500,7 +685,7 @@
                                     </thead>
                                     <tbody>
                                         {% for cajero in estadisticas_cajeros_panel %}
-                                            <tr>
+                                            <tr data-cashier-row="{{ loop.index0 }}">
                                                 <td>{{ cajero.nombre }}</td>
                                                 {% if user.rol == 'admin' %}<td>{{ cajero.negocio }}</td>{% endif %}
                                                 <td>{{ cajero.ventas|ars }}</td>
@@ -524,5 +709,9 @@
             {% endif %}
         </div>
     </div>
+    <script id="dashboard-cashier-data" type="application/json">{{ estadisticas_cajeros_panel|tojson }}</script>
+    <script id="dashboard-summary-data" type="application/json">{{ resumen_panel|tojson }}</script>
+    <script src="{{ url_for('static', filename='panel-dashboard.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='panel-navigation.js') }}" defer></script>
 </body>
 </html>

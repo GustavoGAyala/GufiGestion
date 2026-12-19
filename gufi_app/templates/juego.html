@@ -51,6 +51,15 @@
             margin: 5px;
         }
         button:hover { background: #2563eb; }
+        .boton-juego {
+            display: inline-block;
+            padding: 10px 20px;
+            border-radius: 8px;
+            background: #3b82f6;
+            color: #fff;
+            text-decoration: none;
+        }
+        .boton-juego:hover { background: #2563eb; }
     </style>
     <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
@@ -74,7 +83,7 @@
         ← → para moverte, ↑ o Espacio para saltar. Junta las monedas y evitá los enemigos.
     </div>
     <button onclick="reiniciar()">Reiniciar</button>
-    <button onclick="verRanking()">Ver ranking</button>
+    <a class="boton-juego" href="{{ url_for('core.ranking') }}">Ver ranking</a>
 
     <script>
         const canvas = document.getElementById('juego');
@@ -336,10 +345,6 @@
             cancelAnimationFrame(frame);
             init();
             loop();
-        }
-
-        function verRanking() {
-            window.location.href = '{{ url_for("core.ranking") }}';
         }
 
         document.addEventListener('keydown', e => {

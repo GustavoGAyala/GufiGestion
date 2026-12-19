@@ -175,12 +175,161 @@ def test_todas_las_rutas_get_de_core_e_inventario(
             assert b"Estad\xc3\xadsticas de este negocio" not in response.data
             assert b'id="selector-cliente"' in response.data
             assert b"Volver al Home" in response.data
+            assert b'id="mobile-menu-toggle"' in response.data
+            assert b'id="panel-sidebar"' in response.data
+            assert b'class="menu-game-link"' in response.data
+            assert b"Jugar un recreo retro" not in response.data
+            assert b"Ver ranking del juego" not in response.data
+        if path == f"/clientes/{ids['cliente']}":
+            assert b'name="viewport"' in response.data
+            assert b'class="total-box total-ventas"' in response.data
+            assert b'class="tabla-contenedor"' in response.data
         if path in rutas_con_tabla:
             if path == "/productos":
                 assert b'id="buscar-productos"' in response.data
                 assert b'id="pagina-siguiente"' in response.data
+                assert f"/productos/{ids['producto']}/qr".encode() in response.data
+                assert b"data-qr-toggle" in response.data
+                assert b"Generar QR" in response.data
+                assert b'<img class="codigo-qr" src=' not in response.data
             else:
                 assert b"data-table-search" in response.data, path
+        if path == "/juego":
+            assert b'href="/juego/ranking"' in response.data
+        if path == "/juego/ranking":
+            assert b"<main>" in response.data
+            assert b"gufi-menu-fijo" not in response.data
+
+
+def test_ficha_publica_y_codigo_qr_de_producto(authenticated_client, monkeypatch):
+    client, ids = authenticated_client
+    import gufi_app.core.routes as core_routes
+
+    with client.application.test_request_context("/", base_url="http://127.0.0.1:5000"):
+        assert core_routes._url_producto_publico_qr(ids["producto"], ids["tenant"]) == (
+            f"http://127.0.0.1:5000/producto/{ids['producto']}"
+            f"?tenant_id={ids['tenant']}"
+        )
+        monkeypatch.setitem(
+            client.application.config,
+            "QR_PUBLIC_BASE_URL",
+            "https://gufi.example.com",
+        )
+        assert core_routes._url_producto_publico_qr(ids["producto"], ids["tenant"]) == (
+            f"https://gufi.example.com/producto/{ids['producto']}"
+            f"?tenant_id={ids['tenant']}"
+        )
+
+    client.get("/logout")
+
+    ficha = client.get(f"/producto/{ids['producto']}")
+    assert ficha.status_code == 200
+    assert b"Producto test" in ficha.data
+    assert b"$ 100,00" in ficha.data
+
+    inicio = client.post(
+        "/login",
+        data={"username": "admin-test", "password": "clave-segura"},
+    )
+    assert inicio.status_code == 302
+    codigo = client.get(f"/productos/{ids['producto']}/qr")
+    assert codigo.status_code == 200
+    assert codigo.mimetype == "image/svg+xml"
+    assert b"<svg" in codigo.data
+
+
+def test_qr_de_cliente_carga_producto_en_el_punto_de_venta(
+    authenticated_client, monkeypatch, tmp_path
+):
+    client, ids = authenticated_client
+    import gufi_app.core.routes as core_routes
+
+    tenant_folder = tmp_path / "tenant_qr"
+    tenant_folder.mkdir()
+    monkeypatch.setattr(core_routes, "DB_FOLDER", str(tenant_folder))
+    tenant_engine = create_engine(
+        f"sqlite:///{core_routes.get_cliente_db_path(ids['tenant'])}"
+    )
+    db.metadata.create_all(tenant_engine)
+    tenant_session = sessionmaker(bind=tenant_engine)()
+    tenant_session.add(
+        Producto(
+            id=77,
+            nombre="Producto con QR",
+            descripcion="Detalle público",
+            precio=275,
+        )
+    )
+    tenant_session.add(Almacen(id=ids["almacen"], nombre="QR deposito"))
+    tenant_session.flush()
+    tenant_session.add(
+        ProductoAlmacen(
+            almacen_id=ids["almacen"],
+            producto_id=77,
+            cantidad=10,
+        )
+    )
+    tenant_session.commit()
+    tenant_session.close()
+    tenant_engine.dispose()
+
+    qr_url = f"/producto/77?tenant_id={ids['tenant']}"
+    ficha_qr_legacy = client.get(f"/producto/77?tenat_id={ids['tenant']}")
+    assert ficha_qr_legacy.status_code == 200
+    assert b"Producto con QR" in ficha_qr_legacy.data
+
+    response = client.get(qr_url)
+    assert response.status_code == 200
+    assert b"Producto con QR" in response.data
+    assert b"Seleccionar este negocio para vender" in response.data
+
+    response = client.get(
+        f"/admin/seleccionar_tenant/{ids['tenant']}?next=producto&producto_id=77"
+    )
+    assert response.status_code == 302
+    assert response.location.endswith(f"/producto/77?tenant_id={ids['tenant']}")
+
+    response = client.get(response.location)
+    assert response.status_code == 200
+    assert b"Abrir o seleccionar una caja para agregar" in response.data
+
+    response = client.post(f"/producto/77/agregar?tenant_id={ids['tenant']}")
+    assert response.status_code == 302
+    assert response.location.endswith("/cajas")
+    with client.session_transaction() as session_data:
+        assert session_data["producto_qr_pendiente"] == {
+            "producto_id": 77,
+            "tenant_id": ids["tenant"],
+        }
+
+    response = client.post(
+        "/cajas/abrir",
+        data={
+            "cajero_id": ids["tenant"],
+            "cajero_password": "clave-segura",
+            "monto_inicial": "1000",
+        },
+    )
+    assert response.status_code == 302
+    punto_de_venta = client.get(response.location)
+    assert punto_de_venta.status_code == 200
+    assert b"const productoEscaneado = 77;" in punto_de_venta.data
+    assert f"const almacenEscaneado = {ids['almacen']};".encode() in punto_de_venta.data
+    assert b'id="escanearProducto"' in punto_de_venta.data
+    assert b"disabled" in punto_de_venta.data
+    assert b"BarcodeDetector" not in punto_de_venta.data
+    ficha_con_caja = client.get(qr_url)
+    assert ficha_con_caja.status_code == 200
+    assert b"Agregar al punto de venta" in ficha_con_caja.data
+    response = client.post(f"/producto/77/agregar?tenant_id={ids['tenant']}")
+    assert response.status_code == 302
+    assert response.location.endswith("/punto-de-venta?producto_id=77")
+
+    client.get("/logout")
+    ficha = client.get(qr_url)
+    assert ficha.status_code == 200
+    assert b"Producto con QR" in ficha.data
+    assert b"Detalle p\xc3\xbablico" in ficha.data
 
 
 def test_ranking_muestra_puntajes_y_nombres(authenticated_client):
@@ -191,6 +340,7 @@ def test_ranking_muestra_puntajes_y_nombres(authenticated_client):
     assert response.status_code == 200
     assert b"admin-test" in response.data
     assert b"500" in response.data
+    assert b"gufi-menu-fijo" not in response.data
 
 
 def test_venta_de_producto_descuenta_stock_y_rechaza_stock_insuficiente(
@@ -215,6 +365,7 @@ def test_venta_de_producto_descuenta_stock_y_rechaza_stock_insuficiente(
     response = client.get("/punto-de-venta")
     assert response.status_code == 200
     assert b"IVA 21%" in response.data
+    assert b'class="gufi-menu-fijo"' not in response.data
 
     items = [
         {
@@ -1033,6 +1184,12 @@ def test_panel_separa_estadisticas_por_rol(authenticated_client, monkeypatch):
     assert "panel-cajero-a" in html_cliente
     assert "panel-cajero-b" in html_cliente
     assert "$ 605,00" in html_cliente
+    assert 'id="dashboard-cashier"' in html_cliente
+    assert 'id="dashboard-chart"' in html_cliente
+    assert 'data-cashier-row="0"' in html_cliente
+    assert 'data-cashier-row="1"' in html_cliente
+    assert "panel-dashboard.js" in html_cliente
+    assert "panel-navigation.js" in html_cliente
 
     client.get("/logout")
     response = client.post(

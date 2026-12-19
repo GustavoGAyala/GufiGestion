@@ -48,6 +48,7 @@
         dialog form { display: grid; gap: 12px; }
         dialog h2 { margin: 0; }
         dialog .acciones { justify-content: flex-end; }
+        #escanearProducto:disabled { opacity: .55; cursor: not-allowed; }
         @media (max-width: 700px) {
             body { padding: 12px; }
             header { flex-wrap: wrap; }
@@ -121,6 +122,13 @@
                 </div>
                 <div>
                     <button class="secundario" id="agregarProducto" type="button">Agregar producto</button>
+                </div>
+                <div>
+                    <button class="secundario" id="escanearProducto" type="button"
+                            disabled aria-disabled="true"
+                            title="El escaneo QR está temporalmente deshabilitado">
+                        Escanear QR (próximamente)
+                    </button>
                 </div>
             </div>
             <p id="stockProducto" class="stock-disponible sin-seleccion" aria-live="polite" aria-hidden="true">
@@ -505,6 +513,17 @@
 
         filtrarProductos();
         renderizar();
+
+        const productoEscaneado = {{ producto_id_inicial|tojson }};
+        const almacenEscaneado = {{ almacen_id_inicial|tojson }};
+        if (productoEscaneado && almacenEscaneado) {
+            almacenSelect.value = String(almacenEscaneado);
+            filtrarProductos();
+            productoSelect.value = String(productoEscaneado);
+            if (productoSelect.value) {
+                agregarProductoSeleccionado();
+            }
+        }
     </script>
 </body>
 </html>

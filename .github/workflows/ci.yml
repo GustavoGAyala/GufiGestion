@@ -18,7 +18,7 @@ jobs:
       - name: Instalar dependencias
         run: |
           python -m pip install --upgrade pip
-          pip install flask flask-login flask-sqlalchemy werkzeug pytest pre-commit
+          pip install flask flask-login flask-sqlalchemy werkzeug qrcode pytest pre-commit
 
       - name: Ejecutar pre-commit
         run: pre-commit run --all-files

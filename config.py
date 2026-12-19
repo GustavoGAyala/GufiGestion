@@ -20,3 +20,4 @@ class Config:
     LOGO = "Logo_gufi.png"
     PLAN_CLIENTE = os.environ.get("GUFI_PLAN", "pro").lower()
     DEMO_DATA_ENABLED = _boolean_env("GUFI_DEMO_DATA", True)
+    QR_PUBLIC_BASE_URL = os.environ.get("GUFI_PUBLIC_URL", "").strip()

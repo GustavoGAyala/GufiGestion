@@ -1,4 +1,4 @@
-{% if current_user.is_authenticated and request.endpoint != 'core.panel' %}
+{% if current_user.is_authenticated and request.endpoint not in ('core.panel', 'core.punto_de_venta') %}
 <style>
     .gufi-menu-fijo { position: fixed; z-index: 900; left: 14px; bottom: 14px; font-family: Arial, sans-serif; }
     .gufi-menu-fijo button { min-height: 46px; padding: 10px 16px; border: 0; border-radius: 12px; background: {{ app_primary_color }}; color: #fff; box-shadow: 0 5px 18px rgba(15, 23, 42, .25); font: inherit; font-weight: 700; cursor: pointer; }

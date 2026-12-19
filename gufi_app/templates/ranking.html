@@ -18,38 +18,39 @@
     <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
 <body>
-    {% include "_menu_sistema.html" %}
-    <header>
-        <h2>Ranking - {{ config.APP_NAME }}</h2>
-        <a href="{{ url_for('core.juego') }}">Volver al juego</a>
-    </header>
-    <div class="tabla-herramientas">
-        <input class="buscador-tabla" type="search" data-table-search="tabla-ranking" placeholder="Buscar en el ranking..." aria-label="Buscar en el ranking">
-    </div>
-    <table id="tabla-ranking">
-        <thead>
-            <tr>
-                <th>#</th>
-                <th>Usuario</th>
-                <th>Puntaje</th>
-                <th>Fecha</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for p in top %}
-            <tr class="{{ 'top1' if loop.index == 1 else 'top2' if loop.index == 2 else 'top3' if loop.index == 3 else '' }}">
-                <td>{{ loop.index }}</td>
-                <td>{{ p.username }}</td>
-                <td>{{ p.puntaje }}</td>
-                <td>{{ p.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
-            </tr>
-            {% else %}
-            <tr data-empty-state>
-                <td colspan="4">No hay puntajes registrados aún.</td>
-            </tr>
-            {% endfor %}
-        </tbody>
-    </table>
+    <main>
+        <header>
+            <h2>Ranking - {{ config.APP_NAME }}</h2>
+            <a href="{{ url_for('core.juego') }}">Volver al juego</a>
+        </header>
+        <div class="tabla-herramientas">
+            <input class="buscador-tabla" type="search" data-table-search="tabla-ranking" placeholder="Buscar en el ranking..." aria-label="Buscar en el ranking">
+        </div>
+        <table id="tabla-ranking">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Usuario</th>
+                    <th>Puntaje</th>
+                    <th>Fecha</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in top %}
+                <tr class="{{ 'top1' if loop.index == 1 else 'top2' if loop.index == 2 else 'top3' if loop.index == 3 else '' }}">
+                    <td>{{ loop.index }}</td>
+                    <td>{{ p.username }}</td>
+                    <td>{{ p.puntaje }}</td>
+                    <td>{{ p.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
+                </tr>
+                {% else %}
+                <tr data-empty-state>
+                    <td colspan="4">No hay puntajes registrados aún.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </main>
     <script src="{{ url_for('static', filename='table-filter.js') }}" defer></script>
 </body>
 </html>

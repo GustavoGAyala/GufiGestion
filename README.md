@@ -96,7 +96,7 @@ pip install -r requirements.txt
 Si no existe `requirements.txt`, instalá manualmente:
 
 ```bash
-pip install flask flask-login flask-sqlalchemy werkzeug pre-commit
+pip install flask flask-login flask-sqlalchemy werkzeug qrcode pre-commit
 ```
 
 ### 4. Ejecutar la aplicación
@@ -108,6 +108,29 @@ python run.py
 La app va a estar disponible en:
 
 - **Local:** `http://127.0.0.1:5000`
+
+Los QR de productos usan automáticamente el dominio o la IP desde la que se
+abrió GufiGestion. Para escanearlos desde un celular, abrí la aplicación con una
+dirección alcanzable por ese teléfono (por ejemplo, la IP local de la PC en la
+misma red Wi-Fi o el dominio público del sitio); `127.0.0.1` solo funciona en el
+dispositivo que ejecuta la aplicación.
+
+Si los QR se generan desde `127.0.0.1` o `localhost`, configurá la dirección
+canónica antes de iniciar la app y volvé a generar/imprimir los QR:
+
+```powershell
+$env:GUFI_PUBLIC_URL = "https://tu-dominio.example"
+python run.py
+```
+
+La cámara del escáner del POS requiere HTTPS y un navegador compatible con
+`BarcodeDetector`. Una IP local servida por HTTP puede abrir la ficha del
+producto, pero el navegador normalmente bloquea el acceso a la cámara.
+
+Al escanear un QR se abre primero la ficha pública del producto con su imagen,
+descripción y precio. Los usuarios autorizados pueden agregarlo desde esa ficha
+si tienen una caja abierta. El escáner QR integrado en el Punto de venta está
+temporalmente deshabilitado.
 
 La raíz muestra el login. Al crear un usuario con rol **Cliente**, el
 administrador puede asignarle **Core** o **Inventario**; los cajeros heredan el

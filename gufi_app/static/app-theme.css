@@ -1,26 +1,87 @@
 :root {
     --app-primary: #1e3a8a;
-    --app-background: #f4f6f8;
-    --app-surface: #fff;
-    --app-surface-muted: #f8fafc;
+    --app-background: #e9edf6;
+    --app-surface: color-mix(in srgb, var(--app-primary) 5%, #f7f8fc);
+    --app-surface-muted: color-mix(in srgb, var(--app-primary) 9%, #f2f4fa);
     --app-text: #1f2937;
     --app-muted: #64748b;
     --app-border: #dbe2ea;
+    --app-shadow: 0 12px 32px rgba(37, 49, 83, .09);
 }
 
 html[data-theme="dark"] {
     color-scheme: dark;
     --app-background: #111827;
-    --app-surface: #1f2937;
-    --app-surface-muted: #273449;
-    --app-text: #e5e7eb;
-    --app-muted: #aab6c5;
-    --app-border: #3c4a5e;
+    --app-surface: rgba(30, 41, 59, .94);
+    --app-surface-muted: #263449;
+    --app-text: #e8edf5;
+    --app-muted: #b0bdcf;
+    --app-border: #40506a;
+    --app-shadow: 0 14px 36px rgba(0, 0, 0, .24);
+}
+
+html {
+    color-scheme: light;
 }
 
 body {
-    background: var(--app-background) !important;
-    color: var(--app-text);
+    background:
+        radial-gradient(ellipse at 12% 0%, color-mix(in srgb, var(--app-primary), white 86%), transparent 45%),
+        radial-gradient(ellipse at 96% 25%, #dfe6f3 0, transparent 38%),
+        var(--app-background) !important;
+    background-attachment: fixed !important;
+    color: var(--app-text) !important;
+    font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif !important;
+    line-height: 1.5;
+}
+
+html:not([data-theme="dark"]) header,
+html:not([data-theme="dark"]) .panel,
+html:not([data-theme="dark"]) .card,
+html:not([data-theme="dark"]) .tarjeta,
+html:not([data-theme="dark"]) .estadisticas,
+html:not([data-theme="dark"]) .menu-lateral,
+html:not([data-theme="dark"]) .encabezado,
+html:not([data-theme="dark"]) .tenant-box,
+html:not([data-theme="dark"]) .info-adicional,
+html:not([data-theme="dark"]) .modal,
+html:not([data-theme="dark"]) .modal-contenido,
+html:not([data-theme="dark"]) .contenedor,
+html:not([data-theme="dark"]) .tabla-contenedor,
+html:not([data-theme="dark"]) .rank-card,
+html:not([data-theme="dark"]) .selector,
+html:not([data-theme="dark"]) .section,
+html:not([data-theme="dark"]) .status-card {
+    background-color: var(--app-surface) !important;
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+}
+
+header,
+.panel,
+.card,
+.tarjeta,
+.estadisticas,
+.menu-lateral,
+.encabezado,
+.tenant-box,
+.info-adicional,
+.modal,
+.modal-contenido,
+.contenedor,
+.contenedor-principal,
+.tabla-contenedor,
+.rank-card,
+.dashboard-card,
+.selector,
+.section,
+.status-card {
+    box-shadow: var(--app-shadow);
 }
 
 header img {
@@ -53,6 +114,7 @@ h3,
 th,
 a {
     color: var(--app-primary) !important;
+    letter-spacing: -.025em;
 }
 
 button:not(.gufi-theme-toggle),
@@ -67,7 +129,7 @@ input[type="submit"],
 
 .rol,
 .sesion .vista-global {
-    background-color: color-mix(in srgb, var(--app-primary), white 90%) !important;
+    background-color: color-mix(in srgb, var(--app-primary), white 91%) !important;
 }
 
 .caja-grande {
@@ -158,6 +220,20 @@ html[data-theme="dark"] .selector {
     border-color: var(--app-border) !important;
 }
 
+html[data-theme="dark"] .section,
+html[data-theme="dark"] fieldset,
+html[data-theme="dark"] legend,
+html[data-theme="dark"] .status-card,
+html[data-theme="dark"] .zona-carga,
+html[data-theme="dark"] .button-link,
+html[data-theme="dark"] .navegacion a.secundario,
+html[data-theme="dark"] .flash,
+html[data-theme="dark"] th {
+    background-color: var(--app-surface-muted) !important;
+    color: var(--app-text) !important;
+    border-color: var(--app-border) !important;
+}
+
 html[data-theme="dark"] .login-page {
     background: linear-gradient(135deg, #0b1220, #26344b) !important;
 }
@@ -174,6 +250,26 @@ html[data-theme="dark"] .rank-card,
 html[data-theme="dark"] .info-adicional,
 html[data-theme="dark"] .tenant-activo {
     background: var(--app-surface-muted) !important;
+}
+
+html[data-theme="dark"] .menu-lateral a.menu-game-link {
+    background: var(--app-primary) !important;
+    color: #fff !important;
+}
+
+html[data-theme="dark"] .dashboard-chart {
+    background: linear-gradient(145deg, #1d2a3d, #202f44) !important;
+}
+
+html[data-theme="dark"] .total-box {
+    background: var(--app-surface-muted) !important;
+    color: var(--app-text) !important;
+    border: 1px solid var(--app-border);
+}
+
+html[data-theme="dark"] .total-box h4,
+html[data-theme="dark"] .total-box p {
+    color: var(--app-text) !important;
 }
 
 html[data-theme="dark"] body,
@@ -200,12 +296,33 @@ html[data-theme="dark"] a {
     color: color-mix(in srgb, var(--app-primary), white 28%) !important;
 }
 
-html[data-theme="dark"] input,
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
 html[data-theme="dark"] select,
-html[data-theme="dark"] textarea {
-    background-color: #111827 !important;
+html[data-theme="dark"] textarea,
+html[data-theme="dark"] .selector-cliente select {
+    background-color: #172235 !important;
     color: var(--app-text) !important;
     border-color: var(--app-border) !important;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder {
+    color: #aab7ca !important;
+    opacity: 1;
+}
+
+html[data-theme="dark"] input[type="color"] {
+    background: var(--app-surface-muted) !important;
+}
+
+html[data-theme="dark"] .help,
+html[data-theme="dark"] .subtext,
+html[data-theme="dark"] .detalle,
+html[data-theme="dark"] .dashboard-card span,
+html[data-theme="dark"] .dashboard-empty,
+html[data-theme="dark"] .chart-legend,
+html[data-theme="dark"] .vacio {
+    color: var(--app-muted) !important;
 }
 
 html[data-theme="dark"] .navegacion a:not(.secundario),
@@ -223,6 +340,24 @@ html[data-theme="dark"] .boton-secundario {
     color: color-mix(in srgb, var(--app-primary), white 28%) !important;
 }
 
+html[data-theme="dark"] .button-link {
+    color: var(--app-text) !important;
+}
+
+html[data-theme="dark"] .flash {
+    background-color: color-mix(in srgb, var(--app-primary), #1f2937 82%) !important;
+}
+
+html[data-theme="dark"] table,
+html[data-theme="dark"] th,
+html[data-theme="dark"] td {
+    border-color: var(--app-border) !important;
+}
+
+html[data-theme="dark"] tr:nth-child(even) {
+    background-color: rgba(255, 255, 255, .025);
+}
+
 html[data-theme="dark"] .dashboard-card strong,
 html[data-theme="dark"] .valor,
 html[data-theme="dark"] .rank-card strong,
@@ -236,4 +371,20 @@ html[data-theme="dark"] .flash-modal p {
 
 html[data-theme="dark"] .caja-grande {
     background: linear-gradient(135deg, var(--app-primary), #334155) !important;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .panel,
+    .card,
+    .tarjeta,
+    .dashboard-card,
+    .rank-card {
+        transition: box-shadow .2s ease, transform .2s ease;
+    }
+
+    .dashboard-card:hover,
+    .rank-card:hover {
+        transform: translateY(-2px);
+        box-shadow: var(--app-shadow);
+    }
 }

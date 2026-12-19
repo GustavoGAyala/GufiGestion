@@ -8,7 +8,15 @@
 {% endfor %}
 
 <style>
-    .flash-modal-aviso { margin: 0 0 12px; padding: 12px; border-radius: 8px; background: #e0e7ff; }
+    .flash-modal-aviso {
+        margin: 0 0 12px;
+        padding: 12px;
+        border-radius: 8px;
+        background: #e0e7ff;
+        opacity: 1;
+        transition: opacity .25s ease, transform .25s ease;
+    }
+    .flash-modal-aviso.flash-modal-aviso-oculto { opacity: 0; transform: translateY(-4px); }
     .flash-modal-aviso.success { color: #166534; }
     .flash-modal-aviso.warning { color: #92400e; }
     .flash-modal-fondo { position: fixed; z-index: 10000; inset: 0; display: grid; place-items: center; padding: 18px; background: rgba(15, 23, 42, .58); }
@@ -90,6 +98,12 @@
         if (initialBackdrop) {
             initialBackdrop.querySelector('[data-flash-modal-ok]').focus();
         }
+        document.querySelectorAll('.flash-modal-aviso').forEach(function (aviso) {
+            window.setTimeout(function () {
+                aviso.classList.add('flash-modal-aviso-oculto');
+                window.setTimeout(function () { aviso.remove(); }, 260);
+            }, 5000);
+        });
         window.showFlashModal = showFlashModal;
     })();
 </script>

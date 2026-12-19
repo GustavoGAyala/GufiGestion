@@ -2,6 +2,7 @@
 <html lang="es">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Dashboard - {{ cliente.nombre }} {{ cliente.apellido }}</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='table-filter.css') }}">
     <style>
@@ -12,13 +13,37 @@
         .panel { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 900px; margin: 0 auto; }
         .totales { display: flex; gap: 20px; margin: 20px 0; }
         .total-box { flex: 1; padding: 20px; border-radius: 8px; text-align: center; }
+        .total-box h4 { margin: 0 0 8px; }
+        .total-box p { margin: 0; font-size: 1.35rem; font-weight: 700; }
         .total-ventas { background: #dbeafe; color: #1e40af; }
         .total-devoluciones { background: #fee2e2; color: #991b1b; }
         .total-pagos { background: #dcfce7; color: #166534; }
+        .tabla-contenedor { max-width: 100%; overflow-x: auto; }
         table { width: 100%; border-collapse: collapse; margin-top: 20px; }
         th, td { padding: 12px; text-align: left; border-bottom: 1px solid #ddd; }
         th { background: #e0e7ff; color: #1e3a8a; }
         a { color: #1e3a8a; text-decoration: none; }
+        @media (max-width: 640px) {
+            body { padding: 12px; }
+            header {
+                align-items: flex-start;
+                flex-direction: column;
+                gap: 12px;
+                padding: 16px;
+            }
+            header > div:first-child {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                width: 100%;
+            }
+            header h1 { font-size: 18px; }
+            header > div:last-child { line-height: 1.8; }
+            .panel { padding: 18px; }
+            .totales { display: grid; grid-template-columns: 1fr; gap: 12px; }
+            .total-box { padding: 16px; }
+            th, td { padding: 9px; }
+        }
     </style>
     <script src="{{ url_for('static', filename='app-theme.js') }}" data-primary-color="{{ app_primary_color }}" data-theme-key="{{ app_theme_key }}" defer></script>
 </head>
@@ -60,30 +85,32 @@
         <div class="tabla-herramientas">
             <input class="buscador-tabla" type="search" data-table-search="tabla-movimientos" placeholder="Buscar movimientos..." aria-label="Buscar movimientos">
         </div>
-        <table id="tabla-movimientos">
-            <thead>
-                <tr>
-                    <th>Fecha</th>
-                    <th>Tipo</th>
-                    <th>Monto</th>
-                    <th>Descripción</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for m in movimientos %}
-                <tr data-empty-state>
-                    <td>{{ m.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
-                    <td>{{ m.tipo|capitalize }}</td>
-                    <td>{{ m.monto|ars }}</td>
-                    <td>{{ m.descripcion }}</td>
-                </tr>
-                {% else %}
-                <tr>
-                    <td colspan="4">No hay movimientos registrados.</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+        <div class="tabla-contenedor">
+            <table id="tabla-movimientos">
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Tipo</th>
+                        <th>Monto</th>
+                        <th>Descripción</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in movimientos %}
+                    <tr data-empty-state>
+                        <td>{{ m.fecha.strftime('%d/%m/%Y %H:%M') }}</td>
+                        <td>{{ m.tipo|capitalize }}</td>
+                        <td>{{ m.monto|ars }}</td>
+                        <td>{{ m.descripcion }}</td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="4">No hay movimientos registrados.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
     </div>
     <script src="{{ url_for('static', filename='table-filter.js') }}" defer></script>
 </body>

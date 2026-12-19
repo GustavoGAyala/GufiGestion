@@ -20,6 +20,9 @@
         .btn-peligro { background: #dc2626; }
         .btn-peligro:hover { background: #991b1b; }
         .tabla-contenedor { max-width: 100%; overflow-x: auto; }
+        .codigo-qr { display: block; width: 88px; height: 88px; margin-top: 8px; }
+        .qr-preview[hidden] { display: none; }
+        .qr-toggle { margin: 0; padding: 8px 10px; white-space: nowrap; }
         .paginacion { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 16px; }
         .paginacion button { margin: 0; }
         .paginacion button:disabled { opacity: .5; cursor: not-allowed; }
@@ -53,6 +56,7 @@
                         <th>Nombre</th>
                         <th>Descripción</th>
                         <th>Precio neto (sin IVA)</th>
+                        <th>QR</th>
                         <th>Acciones</th>
                     </tr>
                 </thead>
@@ -60,10 +64,32 @@
                     {% for p in productos %}
                     <tr>
                         <td>{{ p.id }}</td>
-                        <td><img class="producto" src="{{ static_image_url(p.imagen) }}" alt="{{ p.nombre }}"></td>
-                        <td>{{ p.nombre }}</td>
+                        <td>
+                            <a href="{{ url_for('core.ver_producto_publico', producto_id=p.id, tenant_id=tenant_id) }}">
+                                <img class="producto" src="{{ static_image_url(p.imagen) }}" alt="{{ p.nombre }}">
+                            </a>
+                        </td>
+                        <td>
+                            <a href="{{ url_for('core.ver_producto_publico', producto_id=p.id, tenant_id=tenant_id) }}">
+                                {{ p.nombre }}
+                            </a>
+                        </td>
                         <td>{{ p.descripcion }}</td>
                         <td>{{ p.precio|ars }}</td>
+                        <td>
+                            <button type="button" class="btn qr-toggle"
+                                    data-qr-toggle
+                                    data-qr-target="qr-{{ p.id }}"
+                                    data-qr-url="{{ url_for('core.qr_producto', producto_id=p.id, tenant_id=tenant_id) }}"
+                                    aria-expanded="false">
+                                Generar QR
+                            </button>
+                            <a class="qr-preview" id="qr-{{ p.id }}"
+                               href="{{ url_for('core.ver_producto_publico', producto_id=p.id, tenant_id=tenant_id) }}"
+                               target="_blank" rel="noopener" hidden>
+                                <img class="codigo-qr" alt="QR de {{ p.nombre }}">
+                            </a>
+                        </td>
                         <td>
                             {% if user.rol in ['admin', 'cliente'] %}
                             <a href="{{ url_for('core.editar_producto', producto_id=p.id) }}">Editar</a> |
@@ -74,7 +100,7 @@
                         </td>
                     </tr>
                     {% else %}
-                    <tr data-empty-state><td colspan="6">No hay productos para mostrar.</td></tr>
+                    <tr data-empty-state><td colspan="7">No hay productos para mostrar.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
@@ -91,6 +117,22 @@
         <a href="{{ url_for('core.productos_eliminados') }}" class="btn">Ver productos eliminados</a>
         {% endif %}
     </div>
+    <script>
+        document.addEventListener("click", function (event) {
+            const button = event.target.closest("[data-qr-toggle]");
+            if (!button) return;
+
+            const preview = document.getElementById(button.dataset.qrTarget);
+            const image = preview.querySelector("img");
+            const visible = !preview.hidden;
+            preview.hidden = visible;
+            button.setAttribute("aria-expanded", String(!visible));
+            button.textContent = visible ? "Generar QR" : "Ocultar QR";
+            if (!visible && !image.getAttribute("src")) {
+                image.src = button.dataset.qrUrl;
+            }
+        });
+    </script>
     <script src="{{ url_for('static', filename='product-pagination.js') }}" defer></script>
 </body>
 </html>
